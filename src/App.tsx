@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Film,
@@ -10,13 +10,25 @@ import {
   X,
 } from 'lucide-react';
 import comiTvIcon from './assets/images/comi_tv_icon_v2_1796496869790.jpg';
+import {
+  AlphabetFilterBar,
+  matchesAlphabetFilter,
+} from './components/AlphabetFilterBar.tsx';
 import { MediaCard } from './components/MediaCard.tsx';
-import { MediaDetailModal } from './components/MediaDetailModal.tsx';
 import { MediaRow } from './components/MediaRow.tsx';
 import { RemotePad } from './components/RemotePad.tsx';
-import { SourcesModal } from './components/SourcesModal.tsx';
-import { VideoPlayerModal } from './components/VideoPlayerModal.tsx';
 import { useTvNavigation } from './hooks/useTvNavigation.ts';
+
+const MediaDetailModal = lazy(() =>
+  import('./components/MediaDetailModal.tsx').then((m) => ({ default: m.MediaDetailModal }))
+);
+const SourcesModal = lazy(() =>
+  import('./components/SourcesModal.tsx').then((m) => ({ default: m.SourcesModal }))
+);
+const VideoPlayerModal = lazy(() =>
+  import('./components/VideoPlayerModal.tsx').then((m) => ({ default: m.VideoPlayerModal }))
+);
+import { useWatchHistory } from './hooks/useWatchHistory.ts';
 import type {
   CatalogResponse,
   ChannelDetailResponse,
@@ -57,10 +69,18 @@ export default function App() {
   const [channelLoading, setChannelLoading] = useState(false);
 
   const [serialChannelFilter, setSerialChannelFilter] = useState<string>('all');
+  const [serialStatusFilter, setSerialStatusFilter] = useState<'all' | 'current' | 'archive'>('all');
+  const [serialLetter, setSerialLetter] = useState<string>('ALL');
 
   const [movieLang, setMovieLang] = useState<MovieLang>('all');
+  const [movieViewMode, setMovieViewMode] = useState<'featured' | 'az'>('featured');
+  const [hideCamMovies, setHideCamMovies] = useState<boolean>(true);
+  const [movieLetter, setMovieLetter] = useState<string>('ALL');
   const [moviesList, setMoviesList] = useState<MediaItem[]>([]);
   const [moviesLoading, setMoviesLoading] = useState(false);
+
+  const [wsViewMode, setWsViewMode] = useState<'featured' | 'az'>('featured');
+  const [wsLetter, setWsLetter] = useState<string>('ALL');
 
   const [selectedItem, setSelectedItem] = useState<MediaItem | null>(null);
   const [playerSession, setPlayerSession] = useState<{
@@ -72,13 +92,35 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [remoteVisible, setRemoteVisible] = useState(false);
   const [clientPopupsBlocked, setClientPopupsBlocked] = useState(0);
+  const [visibleLimit, setVisibleLimit] = useState(60);
+
+  useEffect(() => {
+    setVisibleLimit(60);
+  }, [
+    activeTab,
+    serialChannelFilter,
+    serialStatusFilter,
+    serialLetter,
+    movieLang,
+    movieViewMode,
+    hideCamMovies,
+    movieLetter,
+    wsViewMode,
+    wsLetter,
+    searchQuery,
+  ]);
+
+  const { history, recordPlay, updateProgress, getSavedPosition, removeHistoryItem, clearHistory } = useWatchHistory();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const lastSyncRef = useRef<number>(Date.now());
 
-  const fetchCatalog = useCallback(async (forceRefresh = false) => {
-    if (forceRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
+  const fetchCatalog = useCallback(async (forceRefresh = false, silent = false) => {
+    if (!silent) {
+      if (forceRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+    }
 
     try {
       const res = await fetch(forceRefresh ? '/api/catalog?refresh=1' : '/api/catalog');
@@ -86,21 +128,51 @@ export default function App() {
         throw new Error(`Catalog request failed (HTTP ${res.status})`);
       }
       const data = (await res.json()) as CatalogResponse;
+      lastSyncRef.current = Date.now();
       setCatalog(data);
-      setMoviesList(data.movies);
+      setMoviesList((prev) => (movieLang === 'all' || prev.length === 0 ? data.movies : prev));
       if (data.channels.length > 0) {
         setSelectedChannelSlug((prev) => prev || data.channels[0].slug);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load media catalog');
+      if (!silent) {
+        setError(err instanceof Error ? err.message : 'Unable to load media catalog');
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!silent) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, []);
+  }, [movieLang]);
 
   useEffect(() => {
-    fetchCatalog(false);
+    fetchCatalog(false, false);
+  }, [fetchCatalog]);
+
+  // Auto-sync catalog every 10 minutes and when returning to the tab
+  useEffect(() => {
+    const TEN_MINUTES_MS = 10 * 60 * 1000;
+    const TWO_MINUTES_MS = 2 * 60 * 1000;
+
+    const timer = setInterval(() => {
+      void fetchCatalog(false, true);
+    }, TEN_MINUTES_MS);
+
+    const onVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastSyncRef.current > TWO_MINUTES_MS
+      ) {
+        void fetchCatalog(false, true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [fetchCatalog]);
 
   // Fetch specific channel details when viewing Channels tab
@@ -199,6 +271,7 @@ export default function App() {
 
   const handleSelectItem = useCallback((item: MediaItem) => {
     if (item.kind === 'episode') {
+      recordPlay(item);
       setPlayerSession({
         targetUrl: item.url,
         targetTitle: item.title,
@@ -206,7 +279,7 @@ export default function App() {
       return;
     }
     setSelectedItem(item);
-  }, []);
+  }, [recordPlay]);
 
   const handleStartPlay = useCallback(
     (
@@ -215,6 +288,14 @@ export default function App() {
       episodes?: EpisodeEntry[],
       activeEpisodeIndex?: number
     ) => {
+      if (selectedItem) {
+        recordPlay({
+          ...selectedItem,
+          url,
+          title,
+          kind: selectedItem.kind === 'movie' ? 'movie' : 'episode',
+        });
+      }
       setPlayerSession({
         targetUrl: url,
         targetTitle: title,
@@ -222,7 +303,7 @@ export default function App() {
         activeEpisodeIndex,
       });
     },
-    []
+    [recordPlay, selectedItem]
   );
 
   useTvNavigation({
@@ -258,25 +339,51 @@ export default function App() {
 
   const filteredSerials = useMemo(() => {
     if (!catalog) return [];
-    const base =
+    let base =
       serialChannelFilter === 'all'
         ? catalog.shows
         : catalog.shows.filter((s) => s.channelSlug === serialChannelFilter);
 
+    if (serialStatusFilter === 'current') {
+      base = base.filter((s) => s.category !== 'Archive Show');
+    } else if (serialStatusFilter === 'archive') {
+      base = base.filter((s) => s.category === 'Archive Show');
+    }
+
+    if (serialLetter !== 'ALL') {
+      base = base.filter((s) => matchesAlphabetFilter(s.title, serialLetter));
+    }
+
     if (!normalizedQuery) return base;
     return base.filter((s) => s.title.toLowerCase().includes(normalizedQuery));
-  }, [catalog, serialChannelFilter, normalizedQuery]);
+  }, [catalog, serialChannelFilter, serialStatusFilter, serialLetter, normalizedQuery]);
 
   const filteredMovies = useMemo(() => {
-    if (!normalizedQuery) return moviesList;
-    return moviesList.filter((m) => m.title.toLowerCase().includes(normalizedQuery));
-  }, [moviesList, normalizedQuery]);
+    let base = moviesList;
+    if (hideCamMovies) {
+      base = base.filter((m) => m.category !== 'CAM / Early Release');
+    }
+    if (!normalizedQuery && movieViewMode === 'featured') {
+      const withPosters = base.filter((m) => Boolean(m.image));
+      if (withPosters.length > 0) base = withPosters;
+    } else if (movieViewMode === 'az' && movieLetter !== 'ALL') {
+      base = base.filter((m) => matchesAlphabetFilter(m.title, movieLetter));
+    }
+    if (!normalizedQuery) return base;
+    return base.filter((m) => m.title.toLowerCase().includes(normalizedQuery));
+  }, [moviesList, hideCamMovies, movieViewMode, movieLetter, normalizedQuery]);
 
   const filteredWebSeries = useMemo(() => {
-    const base = catalog?.webSeries || [];
+    let base = catalog?.webSeries || [];
+    if (!normalizedQuery && wsViewMode === 'featured') {
+      const withPosters = base.filter((w) => Boolean(w.image));
+      if (withPosters.length > 0) base = withPosters;
+    } else if (wsViewMode === 'az' && wsLetter !== 'ALL') {
+      base = base.filter((w) => matchesAlphabetFilter(w.title, wsLetter));
+    }
     if (!normalizedQuery) return base;
     return base.filter((w) => w.title.toLowerCase().includes(normalizedQuery));
-  }, [catalog?.webSeries, normalizedQuery]);
+  }, [catalog?.webSeries, wsViewMode, wsLetter, normalizedQuery]);
 
   const watchApneStatus = catalog?.sources.find((s) => s.id === 'watchapne');
 
@@ -340,6 +447,8 @@ export default function App() {
                   aria-hidden="true"
                 />
                 <input
+                  id="media-search-input"
+                  name="search"
                   ref={searchInputRef}
                   type="search"
                   value={searchQuery}
@@ -481,6 +590,17 @@ export default function App() {
             {/* HOME VIEW: Trending TV, Trending Movies, Trending Web Series up top; Channels pushed to bottom */}
             {activeTab === 'home' && catalog && (
               <div className="space-y-10">
+                {history.length > 0 && (
+                  <MediaRow
+                    title="Continue Watching"
+                    subtitle="Recently played shows, episodes, and movies"
+                    items={history.map((h) => h.item)}
+                    onSelect={handleSelectItem}
+                    onRemoveItem={(item) => removeHistoryItem(item.url)}
+                    onClearAll={clearHistory}
+                  />
+                )}
+
                 <MediaRow
                   title="Trending TV"
                   subtitle="Top serials and television shows right now"
@@ -684,6 +804,29 @@ export default function App() {
                       {filteredSerials.length} shows available
                     </p>
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        { id: 'all', label: 'All Shows' },
+                        { id: 'current', label: 'Currently Airing' },
+                        { id: 'archive', label: 'Archive / Old' },
+                      ] as const
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setSerialStatusFilter(st.id)}
+                        className={`tv-focusable rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          serialStatusFilter === st.id
+                            ? 'bg-white text-black font-semibold'
+                            : 'border border-white/10 bg-[#13151E] text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
@@ -714,8 +857,10 @@ export default function App() {
                   ))}
                 </div>
 
+                <AlphabetFilterBar selected={serialLetter} onSelect={setSerialLetter} />
+
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                  {filteredSerials.map((show) => (
+                  {filteredSerials.slice(0, visibleLimit).map((show) => (
                     <MediaCard
                       key={show.id}
                       item={show}
@@ -723,6 +868,17 @@ export default function App() {
                     />
                   ))}
                 </div>
+                {filteredSerials.length > visibleLimit && (
+                  <div className="flex justify-center pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit((n) => n + 60)}
+                      className="tv-focusable rounded-xl border border-white/15 bg-[#13151E] px-6 py-2.5 text-xs font-semibold text-white hover:bg-white/10"
+                    >
+                      Show More ({filteredSerials.length - visibleLimit} remaining)
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -734,11 +890,43 @@ export default function App() {
                     <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
                       Web Series
                     </h1>
-                    <p className="mt-1 text-sm text-zinc-400">
-                      Featured web series &amp; watchapne.biz catalog
+                    <p className="mt-1 text-sm text-zinc-400 tabular-nums">
+                      {filteredWebSeries.length} series{' '}
+                      {wsViewMode === 'featured' && !normalizedQuery
+                        ? 'featured with posters'
+                        : 'in directory'}
                     </p>
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWsViewMode('featured')}
+                      className={`tv-focusable rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        wsViewMode === 'featured'
+                          ? 'bg-white text-black font-semibold'
+                          : 'border border-white/10 bg-[#13151E] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      Latest &amp; Featured
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWsViewMode('az')}
+                      className={`tv-focusable rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        wsViewMode === 'az'
+                          ? 'bg-white text-black font-semibold'
+                          : 'border border-white/10 bg-[#13151E] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      Full A–Z Directory ({catalog.webSeries.length})
+                    </button>
+                  </div>
                 </div>
+
+                {wsViewMode === 'az' && (
+                  <AlphabetFilterBar selected={wsLetter} onSelect={setWsLetter} />
+                )}
 
                 {watchApneStatus && watchApneStatus.status !== 'ok' && (
                   <div className="flex flex-col justify-between gap-4 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-5 sm:flex-row sm:items-center">
@@ -777,15 +965,28 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                    {filteredWebSeries.map((ws) => (
-                      <MediaCard
-                        key={ws.id}
-                        item={ws}
-                        onSelect={setSelectedItem}
-                      />
-                    ))}
-                  </div>
+                  <>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                      {filteredWebSeries.slice(0, visibleLimit).map((ws) => (
+                        <MediaCard
+                          key={ws.id}
+                          item={ws}
+                          onSelect={setSelectedItem}
+                        />
+                      ))}
+                    </div>
+                    {filteredWebSeries.length > visibleLimit && (
+                      <div className="flex justify-center pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setVisibleLimit((n) => n + 60)}
+                          className="tv-focusable rounded-xl border border-white/15 bg-[#13151E] px-6 py-2.5 text-xs font-semibold text-white hover:bg-white/10"
+                        >
+                          Show More ({filteredWebSeries.length - visibleLimit} remaining)
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -799,8 +1000,49 @@ export default function App() {
                       Movies
                     </h1>
                     <p className="mt-1 text-sm text-zinc-400 tabular-nums">
-                      {filteredMovies.length} movies available
+                      {filteredMovies.length} movies{' '}
+                      {movieViewMode === 'featured' && !normalizedQuery
+                        ? 'featured with posters'
+                        : 'in directory'}
+                      {hideCamMovies ? ' · CAM hidden' : ''}
                     </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMovieViewMode('featured')}
+                      className={`tv-focusable rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        movieViewMode === 'featured'
+                          ? 'bg-white text-black font-semibold'
+                          : 'border border-white/10 bg-[#13151E] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      Latest &amp; Featured
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMovieViewMode('az')}
+                      className={`tv-focusable rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        movieViewMode === 'az'
+                          ? 'bg-white text-black font-semibold'
+                          : 'border border-white/10 bg-[#13151E] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      Full A–Z Directory ({moviesList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHideCamMovies((v) => !v)}
+                      aria-pressed={hideCamMovies}
+                      className={`tv-focusable rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        hideCamMovies
+                          ? 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
+                          : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
+                      }`}
+                    >
+                      {hideCamMovies ? 'HD Only (CAM Hidden)' : 'Showing CAM / Low Quality'}
+                    </button>
                   </div>
                 </div>
 
@@ -821,6 +1063,10 @@ export default function App() {
                   ))}
                 </div>
 
+                {movieViewMode === 'az' && (
+                  <AlphabetFilterBar selected={movieLetter} onSelect={setMovieLetter} />
+                )}
+
                 {moviesLoading ? (
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
                     {Array.from({ length: 12 }).map((_, i) => (
@@ -836,15 +1082,28 @@ export default function App() {
                     <p className="text-sm text-zinc-300">No movies matched your filter.</p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                    {filteredMovies.map((movie) => (
-                      <MediaCard
-                        key={movie.id}
-                        item={movie}
-                        onSelect={setSelectedItem}
-                      />
-                    ))}
-                  </div>
+                  <>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                      {filteredMovies.slice(0, visibleLimit).map((movie) => (
+                        <MediaCard
+                          key={movie.id}
+                          item={movie}
+                          onSelect={setSelectedItem}
+                        />
+                      ))}
+                    </div>
+                    {filteredMovies.length > visibleLimit && (
+                      <div className="flex justify-center pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setVisibleLimit((n) => n + 60)}
+                          className="tv-focusable rounded-xl border border-white/15 bg-[#13151E] px-6 py-2.5 text-xs font-semibold text-white hover:bg-white/10"
+                        >
+                          Show More ({filteredMovies.length - visibleLimit} remaining)
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -852,60 +1111,64 @@ export default function App() {
         )}
       </main>
 
-      {selectedItem && !playerSession && (
-        <MediaDetailModal
-          item={selectedItem}
-          onPlay={handleStartPlay}
-          onClose={() => setSelectedItem(null)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {selectedItem && !playerSession && (
+          <MediaDetailModal
+            item={selectedItem}
+            onPlay={handleStartPlay}
+            onClose={() => setSelectedItem(null)}
+          />
+        )}
 
-      {playerSession && (
-        <VideoPlayerModal
-          targetUrl={playerSession.targetUrl}
-          targetTitle={playerSession.targetTitle}
-          episodes={playerSession.episodes}
-          activeEpisodeIndex={playerSession.activeEpisodeIndex}
-          onSelectEpisode={(idx) => {
-            const ep = playerSession.episodes?.[idx];
-            if (!ep) return;
-            setPlayerSession({
-              targetUrl: ep.url,
-              targetTitle: ep.title,
-              episodes: playerSession.episodes,
-              activeEpisodeIndex: idx,
-            });
-          }}
-          onClose={() => setPlayerSession(null)}
-        />
-      )}
+        {playerSession && (
+          <VideoPlayerModal
+            targetUrl={playerSession.targetUrl}
+            targetTitle={playerSession.targetTitle}
+            episodes={playerSession.episodes}
+            activeEpisodeIndex={playerSession.activeEpisodeIndex}
+            initialTimeSeconds={getSavedPosition(playerSession.targetUrl)}
+            onProgress={updateProgress}
+            onSelectEpisode={(idx) => {
+              const ep = playerSession.episodes?.[idx];
+              if (!ep) return;
+              setPlayerSession({
+                targetUrl: ep.url,
+                targetTitle: ep.title,
+                episodes: playerSession.episodes,
+                activeEpisodeIndex: idx,
+              });
+            }}
+            onClose={() => setPlayerSession(null)}
+          />
+        )}
 
-      {settingsOpen && catalog && (
-        <SourcesModal
-          sources={catalog.sources}
-          totalBlockedAds={catalog.totalBlockedAds}
-          clientPopupsBlocked={clientPopupsBlocked}
-          onRefresh={() => fetchCatalog(true)}
-          refreshing={refreshing}
-          onImportedWebSeries={(items) => {
-            setCatalog((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    webSeries: [
-                      ...items,
-                      ...prev.webSeries.filter(
-                        (existing) => !items.some((i) => i.url === existing.url)
-                      ),
-                    ],
-                  }
-                : prev
-            );
-            setActiveTab('web-series');
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
+        {settingsOpen && catalog && (
+          <SourcesModal
+            sources={catalog.sources}
+            totalBlockedAds={catalog.totalBlockedAds}
+            clientPopupsBlocked={clientPopupsBlocked}
+            onRefresh={() => fetchCatalog(true)}
+            refreshing={refreshing}
+            onImportedWebSeries={(items) => {
+              setCatalog((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      webSeries: [
+                        ...items,
+                        ...prev.webSeries.filter(
+                          (existing) => !items.some((i) => i.url === existing.url)
+                        ),
+                      ],
+                    }
+                  : prev
+              );
+              setActiveTab('web-series');
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+      </Suspense>
 
       {remoteVisible && (
         <RemotePad

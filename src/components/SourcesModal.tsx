@@ -396,6 +396,8 @@ export function SourcesModal({
             </div>
 
             <textarea
+              id="webseries-html-import"
+              name="webseriesHtml"
               value={htmlInput}
               onChange={(e) => setHtmlInput(e.target.value)}
               rows={4}

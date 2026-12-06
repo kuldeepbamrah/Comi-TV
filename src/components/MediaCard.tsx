@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { Film, Play, Tv } from 'lucide-react';
+import { Film, Play, Tv, X } from 'lucide-react';
 import type { MediaItem } from '../types.ts';
 
 interface MediaCardProps {
   item: MediaItem;
   onSelect: (item: MediaItem) => void;
+  onRemove?: () => void;
   variant?: 'poster' | 'landscape';
 }
 
-export function MediaCard({ item, onSelect, variant = 'poster' }: MediaCardProps) {
+export function MediaCard({ item, onSelect, onRemove, variant = 'poster' }: MediaCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
   const aspectClass = variant === 'landscape' ? 'aspect-video' : 'aspect-[3/4]';
@@ -20,18 +21,69 @@ export function MediaCard({ item, onSelect, variant = 'poster' }: MediaCardProps
   if (item.episodeCount) subtitleParts.push(item.episodeCount);
   else if (item.updatedAt) subtitleParts.push(item.updatedAt);
 
+  const badge = (() => {
+    if (item.category === 'CAM / Early Release') {
+      return {
+        label: 'CAM · Low Quality',
+        className: 'border-amber-400/40 bg-amber-500/20 text-amber-200',
+      };
+    }
+    if (item.category === 'HD Movie' || item.category === 'Trending Movie') {
+      return {
+        label: 'HD',
+        className: 'border-emerald-400/30 bg-emerald-500/20 text-emerald-200',
+      };
+    }
+    if (item.category === 'Archive Show') {
+      return {
+        label: 'Archive',
+        className: 'border-zinc-400/30 bg-zinc-800/80 text-zinc-300',
+      };
+    }
+    if (item.kind === 'episode') {
+      return {
+        label: 'NEW',
+        className: 'border-red-400/40 bg-[#E50914]/90 text-white',
+      };
+    }
+    return null;
+  })();
+
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(item)}
-      className="tv-focusable group relative flex w-full flex-col overflow-hidden rounded-xl bg-[#13151E] border border-white/[0.08] text-left transition-all duration-150 ease-out"
-    >
+    <div className="group relative w-full">
+      {onRemove && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          aria-label={`Remove ${item.title} from Continue Watching`}
+          title="Remove from Continue Watching"
+          className="tv-focusable absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/80 text-zinc-200 opacity-90 transition-colors hover:bg-[#E50914] hover:text-white"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => onSelect(item)}
+        className="tv-focusable relative flex w-full flex-col overflow-hidden rounded-xl bg-[#13151E] border border-white/[0.08] text-left transition-all duration-150 ease-out"
+      >
       <div className={`relative w-full overflow-hidden bg-[#191C28] ${aspectClass}`}>
+        {badge && (
+          <span
+            className={`pointer-events-none absolute left-2.5 top-2.5 z-10 rounded-md border px-2 py-0.5 text-[10px] font-semibold tracking-wide backdrop-blur-sm ${badge.className}`}
+          >
+            {badge.label}
+          </span>
+        )}
         {item.image && !imgFailed ? (
           <img
             src={item.image}
             alt={item.title}
-            loading="lazy"
+            loading="eager"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="tv-focus-zoom h-full w-full object-cover transition-transform duration-200 ease-out"
@@ -65,6 +117,7 @@ export function MediaCard({ item, onSelect, variant = 'poster' }: MediaCardProps
           </p>
         )}
       </div>
-    </button>
+      </button>
+    </div>
   );
 }

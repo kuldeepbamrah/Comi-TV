@@ -134,6 +134,19 @@ function findNextInDirection(
     return null;
   }
 
+  const pickNearestByX = (targetRow: CandidateBox[], sourceCenterX: number): HTMLElement => {
+    let best = targetRow[0];
+    let bestDist = Math.abs(best.centerX - sourceCenterX);
+    for (let i = 1; i < targetRow.length; i += 1) {
+      const dist = Math.abs(targetRow[i].centerX - sourceCenterX);
+      if (dist < bestDist) {
+        best = targetRow[i];
+        bestDist = dist;
+      }
+    }
+    return best.el;
+  };
+
   if (dir === 'down') {
     let nextIdx = rowIdx + 1;
     // Skip single-button utility bands ("Browse All") when stepping row-to-row vertically
@@ -144,7 +157,7 @@ function findNextInDirection(
       nextIdx += 1;
     }
     if (nextIdx < rows.length) {
-      return rows[nextIdx][0].el;
+      return pickNearestByX(rows[nextIdx], currentRow[colIdx].centerX);
     }
     return null;
   }
@@ -158,7 +171,7 @@ function findNextInDirection(
       prevIdx -= 1;
     }
     if (prevIdx >= 0) {
-      return rows[prevIdx][0].el;
+      return pickNearestByX(rows[prevIdx], currentRow[colIdx].centerX);
     }
     return null;
   }
