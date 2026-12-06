@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { imageCache, type CachedImage } from './cache.ts';
-import { ALLOWED_IMAGE_HOSTS, ALLOWED_SCRAPE_HOSTS, CHROME_UA } from './config.ts';
+import { ALLOWED_IMAGE_HOSTS, ALLOWED_SCRAPE_HOSTS, CHROME_UA, UPSTREAM_PROXY_URL } from './config.ts';
 import { isSafeAllowedUrl, validatePublicHttpsUrl } from './security.ts';
 
 const execFileAsync = promisify(execFile);
@@ -122,42 +122,44 @@ export async function curlRequest(
 
   await scheduleDomainSlot(validated.url.hostname);
 
-  try {
-    const headers: Record<string, string> = {
-      'User-Agent': CHROME_UA,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-    };
-    if (safeRefererUrl) {
-      headers.Referer = safeRefererUrl.toString();
-    }
-    if (options?.formBody) {
-      headers['Content-Type'] = 'application/x-www-form-urlencoded';
-    }
+  if (!UPSTREAM_PROXY_URL) {
+    try {
+      const headers: Record<string, string> = {
+        'User-Agent': CHROME_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      };
+      if (safeRefererUrl) {
+        headers.Referer = safeRefererUrl.toString();
+      }
+      if (options?.formBody) {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      }
 
-    const res = await fetch(validated.url.toString(), {
-      method: options?.formBody ? 'POST' : 'GET',
-      headers,
-      body: options?.formBody ? new URLSearchParams(options.formBody).toString() : undefined,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+      const res = await fetch(validated.url.toString(), {
+        method: options?.formBody ? 'POST' : 'GET',
+        headers,
+        body: options?.formBody ? new URLSearchParams(options.formBody).toString() : undefined,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
 
-    const html = await res.text();
-    if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) {
-      return { ok: false, statusCode: 413, html: '', error: 'Upstream response exceeded 2 MB limit' };
+      const html = await res.text();
+      if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) {
+        return { ok: false, statusCode: 413, html: '', error: 'Upstream response exceeded 2 MB limit' };
+      }
+      const check = detectCfOrError(res.status, html);
+      if (check.ok) {
+        recordDomainOutcome(validated.url.hostname, res.status);
+        return { ok: true, statusCode: res.status, html };
+      }
+      if (res.status !== 403 && !html.includes('Just a moment')) {
+        recordDomainOutcome(validated.url.hostname, res.status || 403);
+        return { ok: false, statusCode: res.status || 403, html, error: `HTTP ${res.status}` };
+      }
+    } catch {
+      // Fall through to curl fallback
     }
-    const check = detectCfOrError(res.status, html);
-    if (check.ok) {
-      recordDomainOutcome(validated.url.hostname, res.status);
-      return { ok: true, statusCode: res.status, html };
-    }
-    if (res.status !== 403 && !html.includes('Just a moment')) {
-      recordDomainOutcome(validated.url.hostname, res.status || 403);
-      return { ok: false, statusCode: res.status || 403, html, error: `HTTP ${res.status}` };
-    }
-  } catch {
-    // Fall through to curl fallback
   }
 
   const args = [
@@ -169,7 +171,7 @@ export async function curlRequest(
     String(Math.ceil(timeoutMs / 1000)),
     '--proto',
     '=https',
-    ...buildCurlResolveArgs(validated.url.hostname, validated.resolvedIp),
+    ...(UPSTREAM_PROXY_URL ? ['--proxy', UPSTREAM_PROXY_URL] : buildCurlResolveArgs(validated.url.hostname, validated.resolvedIp)),
     '-w',
     '\n__HTTP_CODE__:%{http_code}',
     '-A',
@@ -243,7 +245,7 @@ export async function fetchHtmlSafely(
   await scheduleDomainSlot(safeUrl.hostname);
 
   const safeReferer = referer && isSafeAllowedUrl(referer, ALLOWED_SCRAPE_HOSTS) ? referer : undefined;
-  const skipNativeFetch = safeUrl.hostname.includes('watchapne');
+  const skipNativeFetch = Boolean(UPSTREAM_PROXY_URL) || safeUrl.hostname.includes('watchapne');
 
   if (!skipNativeFetch) {
     try {
@@ -281,7 +283,7 @@ export async function fetchHtmlSafely(
     '12',
     '--proto',
     '=https',
-    ...buildCurlResolveArgs(safeUrl.hostname, validated?.resolvedIp ?? null),
+    ...(UPSTREAM_PROXY_URL ? ['--proxy', UPSTREAM_PROXY_URL] : buildCurlResolveArgs(safeUrl.hostname, validated?.resolvedIp ?? null)),
     '-w',
     '\n__HTTP_CODE__:%{http_code}',
     '-A',

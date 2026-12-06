@@ -16,6 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { apiUrl, resolveMediaUrl } from '../lib/api.ts';
 import type { EpisodeEntry, PlayResolveResponse } from '../types.ts';
 
 interface AppleVideoElement extends HTMLVideoElement {
@@ -142,7 +143,7 @@ export function VideoPlayerModal({
 
     try {
       const res = await fetch(
-        `/api/play?url=${encodeURIComponent(url)}&mirror=${mirror}`
+        apiUrl(`/api/play?url=${encodeURIComponent(url)}&mirror=${mirror}`)
       );
       const data = await res.json();
       if (!res.ok) {
@@ -176,7 +177,7 @@ export function VideoPlayerModal({
     const rawHlsUrl = !useMp4Fallback ? streamData.hlsUrl : null;
     const hlsUrl =
       rawHlsUrl && useStreamProxy
-        ? `/api/stream-proxy?url=${encodeURIComponent(rawHlsUrl)}`
+        ? apiUrl(`/api/stream-proxy?url=${encodeURIComponent(rawHlsUrl)}`)
         : rawHlsUrl;
     const mp4Url = streamData.mp4Url;
 
@@ -544,7 +545,7 @@ export function VideoPlayerModal({
           <>
             <video
               ref={videoRef}
-              poster={streamData?.posterUrl || undefined}
+              poster={resolveMediaUrl(streamData?.posterUrl) || undefined}
               playsInline
               onClick={togglePlay}
               {...({ 'x-webkit-airplay': 'allow' } as Record<string, string>)}

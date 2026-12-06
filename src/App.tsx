@@ -31,6 +31,7 @@ const VideoPlayerModal = lazy(() =>
 );
 import { useWatchHistory } from './hooks/useWatchHistory.ts';
 import { useWatchlist } from './hooks/useWatchlist.ts';
+import { apiUrl, resolveMediaUrl } from './lib/api.ts';
 import type {
   CatalogResponse,
   ChannelDetailResponse,
@@ -128,7 +129,7 @@ export default function App() {
     }
 
     try {
-      const res = await fetch(forceRefresh ? '/api/catalog?refresh=1' : '/api/catalog');
+      const res = await fetch(apiUrl(forceRefresh ? '/api/catalog?refresh=1' : '/api/catalog'));
       if (!res.ok) {
         throw new Error(`Catalog request failed (HTTP ${res.status})`);
       }
@@ -186,7 +187,7 @@ export default function App() {
     let cancelled = false;
     setChannelLoading(true);
 
-    fetch(`/api/channel?slug=${encodeURIComponent(selectedChannelSlug)}`)
+    fetch(apiUrl(`/api/channel?slug=${encodeURIComponent(selectedChannelSlug)}`))
       .then(async (res) => {
         if (!res.ok) throw new Error('Failed to load channel shows');
         return res.json() as Promise<ChannelDetailResponse>;
@@ -220,7 +221,7 @@ export default function App() {
     let cancelled = false;
     setMoviesLoading(true);
 
-    fetch(`/api/movies?lang=${encodeURIComponent(movieLang)}`)
+    fetch(apiUrl(`/api/movies?lang=${encodeURIComponent(movieLang)}`))
       .then(async (res) => {
         if (!res.ok) throw new Error('Failed to load movies');
         return res.json() as Promise<{ movies: MediaItem[] }>;
@@ -444,7 +445,7 @@ export default function App() {
       );
 
     for (const chunk of chunks) {
-      fetch('/api/posters', {
+      fetch(apiUrl('/api/posters'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ urls: chunk }),
@@ -863,7 +864,7 @@ export default function App() {
                           <div className="flex items-center justify-between gap-2">
                             {ch.previewPoster ? (
                               <img
-                                src={ch.previewPoster}
+                                src={resolveMediaUrl(ch.previewPoster)}
                                 alt={ch.name}
                                 referrerPolicy="no-referrer"
                                 className="h-7 w-7 rounded-md bg-white/5 object-contain p-0.5"

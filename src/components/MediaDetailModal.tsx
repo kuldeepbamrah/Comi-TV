@@ -10,6 +10,7 @@ import {
   Tv,
   X,
 } from 'lucide-react';
+import { apiUrl, resolveMediaUrl } from '../lib/api.ts';
 import type { EpisodeEntry, MediaDetailResponse, MediaItem } from '../types.ts';
 
 interface MediaDetailModalProps {
@@ -64,7 +65,7 @@ export function MediaDetailModal({
       return;
     }
 
-    fetch(`/api/details?url=${encodeURIComponent(item.url)}`)
+    fetch(apiUrl(`/api/details?url=${encodeURIComponent(item.url)}`))
       .then(async (res) => {
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
@@ -90,7 +91,7 @@ export function MediaDetailModal({
     };
   }, [item]);
 
-  const displayImage = item.image || details?.image || '';
+  const displayImage = resolveMediaUrl(item.image || details?.image || '');
   const displayTitle = details?.title || item.title;
   const metaParts = [
     item.channel || item.category || (item.kind === 'movie' ? 'Movie' : 'Serial'),
@@ -286,7 +287,7 @@ export function MediaDetailModal({
                   className="no-scrollbar -mx-4 flex gap-4 overflow-x-auto px-4 py-4 scroll-smooth"
                 >
                   {details.episodes.map((ep, idx) => {
-                    const cardThumb = ep.image || displayImage;
+                    const cardThumb = resolveMediaUrl(ep.image || displayImage);
                     const primaryText = ep.episodeName || ep.dateLabel;
                     const secondaryText = ep.episodeName
                       ? ep.dateLabel

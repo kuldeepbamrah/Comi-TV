@@ -12,6 +12,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { apiUrl } from '../lib/api.ts';
 import type {
   DiagnosticsLogResponse,
   HealthReportResponse,
@@ -74,7 +75,7 @@ export function SourcesModal({
 
   const fetchScraperStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/scraper/status');
+      const res = await fetch(apiUrl('/api/scraper/status'));
       if (res.ok) {
         const data = (await res.json()) as ScraperStatusResponse;
         setScraperStatus(data);
@@ -87,7 +88,7 @@ export function SourcesModal({
   const handleRunScraperJob = async (jobId: ScraperJobStatus['id']) => {
     setRunningJobId(jobId);
     try {
-      const res = await fetch('/api/scraper/run', {
+      const res = await fetch(apiUrl('/api/scraper/run'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jobId }),
@@ -107,7 +108,7 @@ export function SourcesModal({
   const fetchDiagnosticsLog = useCallback(async () => {
     setLoadingLog(true);
     try {
-      const res = await fetch('/api/diagnostics/log');
+      const res = await fetch(apiUrl('/api/diagnostics/log'));
       if (res.ok) {
         const data = (await res.json()) as DiagnosticsLogResponse;
         setLogData(data);
@@ -130,7 +131,7 @@ export function SourcesModal({
     setLogFeedback(null);
 
     try {
-      const res = await fetch('/api/health');
+      const res = await fetch(apiUrl('/api/health'));
       const data = (await res.json()) as HealthReportResponse;
       if (data && Array.isArray(data.checks)) {
         setHealthReport(data);
@@ -172,7 +173,7 @@ export function SourcesModal({
   const handleClearLog = async () => {
     setLogFeedback(null);
     try {
-      const res = await fetch('/api/diagnostics/log', { method: 'DELETE' });
+      const res = await fetch(apiUrl('/api/diagnostics/log'), { method: 'DELETE' });
       if (res.ok) {
         await fetchDiagnosticsLog();
         setLogFeedback('Cleared diagnostic log.');
@@ -188,7 +189,7 @@ export function SourcesModal({
     setImportFeedback(null);
 
     try {
-      const res = await fetch('/api/import-webseries-html', {
+      const res = await fetch(apiUrl('/api/import-webseries-html'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ html: htmlInput }),
