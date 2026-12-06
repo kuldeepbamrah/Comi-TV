@@ -2,8 +2,12 @@ node_modules/
 build/
 dist/
 coverage/
+.vite/
+*.tsbuildinfo
 .DS_Store
 *.log
 logs/
+tmp/
 .env*
 !.env.example
+

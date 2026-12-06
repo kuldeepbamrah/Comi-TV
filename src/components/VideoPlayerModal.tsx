@@ -27,6 +27,8 @@ interface VideoPlayerModalProps {
   targetTitle: string;
   episodes?: EpisodeEntry[];
   activeEpisodeIndex?: number;
+  initialTimeSeconds?: number;
+  onProgress?: (url: string, positionSeconds: number, durationSeconds: number) => void;
   onSelectEpisode?: (index: number) => void;
   onClose: () => void;
 }
@@ -36,6 +38,8 @@ export function VideoPlayerModal({
   targetTitle,
   episodes = [],
   activeEpisodeIndex = -1,
+  initialTimeSeconds = 0,
+  onProgress,
   onSelectEpisode,
   onClose,
 }: VideoPlayerModalProps) {
@@ -52,11 +56,15 @@ export function VideoPlayerModal({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const lastProgressSyncRef = useRef(0);
+  const appliedInitialSeekRef = useRef(false);
 
   // Reset mirror index when target episode/movie changes
   useEffect(() => {
     setMirrorIndex(0);
     setUseMp4Fallback(false);
+    appliedInitialSeekRef.current = false;
+    lastProgressSyncRef.current = 0;
   }, [targetUrl]);
 
   const fetchPlayLink = useCallback(async (url: string, mirror: number) => {
@@ -329,6 +337,28 @@ export function VideoPlayerModal({
             {...({ 'x-webkit-airplay': 'allow' } as Record<string, string>)}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
+            onLoadedMetadata={(e) => {
+              const video = e.currentTarget;
+              if (
+                !appliedInitialSeekRef.current &&
+                initialTimeSeconds > 5 &&
+                Number.isFinite(video.duration) &&
+                initialTimeSeconds < video.duration - 5
+              ) {
+                appliedInitialSeekRef.current = true;
+                video.currentTime = initialTimeSeconds;
+              }
+            }}
+            onTimeUpdate={(e) => {
+              if (!onProgress) return;
+              const now = Date.now();
+              if (now - lastProgressSyncRef.current < 3000) return;
+              const video = e.currentTarget;
+              if (video.currentTime > 0 && Number.isFinite(video.duration) && video.duration > 0) {
+                lastProgressSyncRef.current = now;
+                onProgress(targetUrl, video.currentTime, video.duration);
+              }
+            }}
             onVolumeChange={(e) => setIsMuted(e.currentTarget.muted)}
             onError={() => {
               if (!useMp4Fallback && streamData?.mp4Url) {

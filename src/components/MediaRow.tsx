@@ -8,6 +8,8 @@ interface MediaRowProps {
   subtitle?: string;
   items: MediaItem[];
   onSelect: (item: MediaItem) => void;
+  onRemoveItem?: (item: MediaItem) => void;
+  onClearAll?: () => void;
   onViewAll?: () => void;
   variant?: 'poster' | 'landscape';
 }
@@ -17,6 +19,8 @@ export function MediaRow({
   subtitle,
   items,
   onSelect,
+  onRemoveItem,
+  onClearAll,
   onViewAll,
   variant = 'poster',
 }: MediaRowProps) {
@@ -43,6 +47,16 @@ export function MediaRow({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {onClearAll && (
+            <button
+              type="button"
+              data-tv-utility="true"
+              onClick={onClearAll}
+              className="tv-focusable rounded-lg border border-white/10 bg-[#13151E] px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-200 whitespace-nowrap shrink-0"
+            >
+              Clear All
+            </button>
+          )}
           {onViewAll && (
             <button
               type="button"
@@ -86,7 +100,12 @@ export function MediaRow({
                 : 'w-[168px] shrink-0 sm:w-[196px] lg:w-[210px]'
             }
           >
-            <MediaCard item={item} onSelect={onSelect} variant={variant} />
+            <MediaCard
+              item={item}
+              onSelect={onSelect}
+              onRemove={onRemoveItem ? () => onRemoveItem(item) : undefined}
+              variant={variant}
+            />
           </div>
         ))}
       </div>
