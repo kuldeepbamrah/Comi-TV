@@ -341,10 +341,28 @@ export function triggerCatalogRefresh(): Promise<CatalogResponse> {
 
   refreshInFlight = scrapeCatalog()
     .then((payload) => {
-      apiCache.set('catalog', payload);
-      if (payload.shows.length > 0 || payload.movies.length > 0) {
+      const hasContent =
+        payload.shows.length > 0 ||
+        payload.movies.length > 0 ||
+        payload.webSeries.length > 0;
+
+      if (hasContent) {
+        apiCache.set('catalog', payload);
         saveCatalogSnapshot(payload);
+        return payload;
       }
+
+      // Never overwrite last good catalog with an empty (0-item) scrape
+      const fallback = apiCache.get<CatalogResponse>('catalog') || loadCatalogSnapshot();
+      if (fallback && (fallback.shows.length > 0 || fallback.movies.length > 0)) {
+        const mergedFallback: CatalogResponse = {
+          ...fallback,
+          sources: payload.sources,
+        };
+        apiCache.set('catalog', mergedFallback);
+        return mergedFallback;
+      }
+
       return payload;
     })
     .finally(() => {
