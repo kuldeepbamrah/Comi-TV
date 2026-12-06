@@ -43,6 +43,18 @@ interface VideoPlayerModalProps {
   onClose: () => void;
 }
 
+function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 export function VideoPlayerModal({
   targetUrl,
   targetTitle,
@@ -62,6 +74,8 @@ export function VideoPlayerModal({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [hudText, setHudText] = useState<string | null>(null);
@@ -69,6 +83,7 @@ export function VideoPlayerModal({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const seekBarRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playBtnRef = useRef<HTMLButtonElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -98,6 +113,8 @@ export function VideoPlayerModal({
     setMirrorIndex(0);
     setUseMp4Fallback(false);
     setUseStreamProxy(false);
+    setCurrentTime(0);
+    setDuration(0);
     appliedInitialSeekRef.current = false;
     lastProgressSyncRef.current = 0;
   }, [targetUrl]);
@@ -313,6 +330,7 @@ export function VideoPlayerModal({
       const isStageFocused =
         target === stageRef.current ||
         target === videoRef.current ||
+        target === seekBarRef.current ||
         (isFullscreen && !controlsVisible);
 
       if (isStageFocused && !streamData?.embedUrl && !loading && !error) {
@@ -493,13 +511,20 @@ export function VideoPlayerModal({
           <video
             ref={videoRef}
             poster={streamData?.posterUrl || undefined}
-            controls
             playsInline
+            onClick={togglePlay}
             {...({ 'x-webkit-airplay': 'allow' } as Record<string, string>)}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
+            onDurationChange={(e) => {
+              const d = e.currentTarget.duration;
+              if (Number.isFinite(d) && d > 0) setDuration(d);
+            }}
             onLoadedMetadata={(e) => {
               const video = e.currentTarget;
+              if (Number.isFinite(video.duration) && video.duration > 0) {
+                setDuration(video.duration);
+              }
               if (
                 !appliedInitialSeekRef.current &&
                 initialTimeSeconds > 5 &&
@@ -508,13 +533,18 @@ export function VideoPlayerModal({
               ) {
                 appliedInitialSeekRef.current = true;
                 video.currentTime = initialTimeSeconds;
+                setCurrentTime(initialTimeSeconds);
               }
             }}
             onTimeUpdate={(e) => {
+              const video = e.currentTarget;
+              setCurrentTime(video.currentTime);
+              if (Number.isFinite(video.duration) && video.duration > 0) {
+                setDuration(video.duration);
+              }
               if (!onProgress) return;
               const now = Date.now();
               if (now - lastProgressSyncRef.current < 3000) return;
-              const video = e.currentTarget;
               if (video.currentTime > 0 && Number.isFinite(video.duration) && video.duration > 0) {
                 lastProgressSyncRef.current = now;
                 onProgress(targetUrl, video.currentTime, video.duration);
@@ -528,17 +558,57 @@ export function VideoPlayerModal({
                 setError('Video playback error. Try switching to another server below.');
               }
             }}
-            className="h-full max-h-full w-full object-contain"
+            className="h-full max-h-full w-full cursor-pointer object-contain"
           />
         )}
       </div>
 
       {/* TV Remote Playback Controls & Server Switcher Footer */}
       <footer
-        className={`flex flex-wrap items-center justify-between gap-4 border-t border-white/10 bg-[#090A0F]/95 px-5 py-3.5 transition-opacity duration-200 sm:px-8 ${
+        className={`flex flex-col gap-3 border-t border-white/10 bg-[#090A0F]/95 px-5 py-3.5 transition-opacity duration-200 sm:px-8 ${
           isFullscreen && !controlsVisible ? 'pointer-events-none opacity-0' : 'opacity-100'
         }`}
       >
+        {/* Custom D-Pad-Accessible Progress / Seek Bar */}
+        {!streamData?.embedUrl && !loading && !error && (
+          <div className="flex items-center gap-3">
+            <span className="w-12 text-right text-xs text-zinc-400 tabular-nums">
+              {formatDuration(currentTime)}
+            </span>
+            <div
+              ref={seekBarRef}
+              role="slider"
+              tabIndex={0}
+              aria-label="Seek timeline — Left/Right to scrub 15 seconds"
+              aria-valuemin={0}
+              aria-valuemax={Math.floor(duration)}
+              aria-valuenow={Math.floor(currentTime)}
+              onClick={(e) => {
+                const video = videoRef.current;
+                if (!video || !Number.isFinite(duration) || duration <= 0) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                video.currentTime = ratio * duration;
+                setCurrentTime(video.currentTime);
+              }}
+              className="tv-focusable group relative flex h-5 flex-1 cursor-pointer items-center rounded-full px-1"
+            >
+              <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/15 group-hover:h-2">
+                <div
+                  className="h-full rounded-full bg-[#E50914] transition-[width] duration-150"
+                  style={{
+                    width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0}%`,
+                  }}
+                />
+              </div>
+            </div>
+            <span className="w-12 text-xs text-zinc-400 tabular-nums">
+              {formatDuration(duration)}
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-4">
         {/* Playback Transport Controls */}
         <div className="flex flex-wrap items-center gap-2">
           {!streamData?.embedUrl && (
@@ -668,6 +738,7 @@ export function VideoPlayerModal({
             })}
           </div>
         )}
+        </div>
       </footer>
     </div>
   );
