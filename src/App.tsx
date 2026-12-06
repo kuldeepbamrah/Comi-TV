@@ -14,6 +14,7 @@ import {
   AlphabetFilterBar,
   matchesAlphabetFilter,
 } from './components/AlphabetFilterBar.tsx';
+import { HeroSpotlight } from './components/HeroSpotlight.tsx';
 import { MediaCard } from './components/MediaCard.tsx';
 import { MediaRow } from './components/MediaRow.tsx';
 import { RemotePad } from './components/RemotePad.tsx';
@@ -499,6 +500,16 @@ export default function App() {
 
   const watchApneStatus = catalog?.sources.find((s) => s.id === 'watchapne');
 
+  const continueWatchingProgress = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const entry of history) {
+      if (entry.positionSeconds && entry.durationSeconds && entry.durationSeconds > 0) {
+        map[entry.item.url] = Math.round((entry.positionSeconds / entry.durationSeconds) * 100);
+      }
+    }
+    return map;
+  }, [history]);
+
   const openChannel = (slug: string) => {
     setSelectedChannelSlug(slug);
     setActiveTab('channels');
@@ -684,14 +695,24 @@ export default function App() {
               </span>
             </div>
             {searchResults.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-[#13151E] p-10 text-center">
+              <div className="flex flex-col items-center gap-4 rounded-2xl border border-white/10 bg-[#13151E] p-10 text-center">
                 <p className="text-sm text-zinc-300">
                   No shows, movies, or series matched &ldquo;{searchQuery}&rdquo;.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchOpen(false);
+                  }}
+                  className="tv-focusable rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  Clear Search
+                </button>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                {searchResults.map((item) => (
+                {searchResults.slice(0, visibleLimit).map((item) => (
                   <MediaCard key={item.id} item={item} onSelect={handleSelectItem} />
                 ))}
               </div>
@@ -699,9 +720,18 @@ export default function App() {
           </section>
         ) : (
           <>
-            {/* HOME VIEW: Trending TV, Trending Movies, Trending Web Series up top; Channels pushed to bottom */}
+            {/* HOME VIEW: Hero Spotlight + My List + Continue Watching + Trending */}
             {activeTab === 'home' && catalog && (
               <div className="space-y-10">
+                {catalog.featured && (
+                  <HeroSpotlight
+                    item={catalog.featured}
+                    inWatchlist={isInWatchlist(catalog.featured.url)}
+                    onSelect={handleSelectItem}
+                    onToggleWatchlist={toggleWatchlist}
+                  />
+                )}
+
                 {catalog.shows.length === 0 &&
                   catalog.movies.length === 0 &&
                   catalog.webSeries.length === 0 && (
@@ -755,6 +785,7 @@ export default function App() {
                     onSelect={handleSelectItem}
                     onRemoveItem={(item) => removeHistoryItem(item.url)}
                     onClearAll={clearHistory}
+                    progressByUrl={continueWatchingProgress}
                   />
                 )}
 

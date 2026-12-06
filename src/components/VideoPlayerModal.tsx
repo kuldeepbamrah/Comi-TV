@@ -421,7 +421,7 @@ export function VideoPlayerModal({
             </h2>
             {streamData && (
               <p className="truncate text-xs text-zinc-400 tabular-nums">
-                {activeFormat}
+                {activeFormat} · D-Pad Left/Right: ±15s · OK: Play/Pause · Down: Controls · F: Fullscreen
               </p>
             )}
           </div>

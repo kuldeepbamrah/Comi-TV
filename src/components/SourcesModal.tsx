@@ -54,6 +54,20 @@ export function SourcesModal({
 
   const [scraperStatus, setScraperStatus] = useState<ScraperStatusResponse | null>(null);
   const [runningJobId, setRunningJobId] = useState<string | null>(null);
+  const [lowGpuMode, setLowGpuMode] = useState<boolean>(() =>
+    typeof document !== 'undefined' && document.documentElement.classList.contains('tv-low-gpu')
+  );
+
+  const toggleLowGpuMode = () => {
+    const next = !lowGpuMode;
+    setLowGpuMode(next);
+    document.documentElement.classList.toggle('tv-low-gpu', next);
+    try {
+      localStorage.setItem('comitv_low_gpu_v1', String(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const fetchScraperStatus = useCallback(async () => {
     try {
@@ -237,6 +251,28 @@ export function SourcesModal({
                 {clientPopupsBlocked}
               </p>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#171A25] p-4">
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-white">TV / Low-GPU Performance Mode</p>
+              <p className="text-xs text-zinc-400">
+                Disables expensive backdrop-blur and focus transitions for smoother scrolling on Android TV.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={lowGpuMode}
+              onClick={toggleLowGpuMode}
+              className={`tv-focusable shrink-0 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+                lowGpuMode
+                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                  : 'bg-white/10 text-zinc-300 border border-white/15 hover:text-white'
+              }`}
+            >
+              {lowGpuMode ? 'Enabled' : 'Disabled'}
+            </button>
           </div>
 
           <div className="space-y-3">

@@ -254,8 +254,21 @@ export function useTvNavigation({
   onQuickSearch,
   onPopupBlocked,
 }: UseTvNavigationOptions): void {
-  // Enable low-GPU mode automatically on Android TV / WebView devices
+  // Enable low-GPU mode from saved preference or automatically on Android TV / WebView devices
   useEffect(() => {
+    try {
+      const saved = localStorage.getItem('comitv_low_gpu_v1');
+      if (saved === 'true') {
+        document.documentElement.classList.add('tv-low-gpu');
+        return;
+      }
+      if (saved === 'false') {
+        document.documentElement.classList.remove('tv-low-gpu');
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
     const ua = navigator.userAgent || '';
     if (/Android\s*TV|AFT|BRAVIA|SMART-TV|\bwv\b/i.test(ua)) {
       document.documentElement.classList.add('tv-low-gpu');
