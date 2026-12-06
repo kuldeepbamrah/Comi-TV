@@ -14,6 +14,7 @@ import {
   AlphabetFilterBar,
   matchesAlphabetFilter,
 } from './components/AlphabetFilterBar.tsx';
+import { HeroSpotlight } from './components/HeroSpotlight.tsx';
 import { MediaCard } from './components/MediaCard.tsx';
 import { MediaRow } from './components/MediaRow.tsx';
 import { RemotePad } from './components/RemotePad.tsx';
@@ -29,6 +30,7 @@ const VideoPlayerModal = lazy(() =>
   import('./components/VideoPlayerModal.tsx').then((m) => ({ default: m.VideoPlayerModal }))
 );
 import { useWatchHistory } from './hooks/useWatchHistory.ts';
+import { useWatchlist } from './hooks/useWatchlist.ts';
 import type {
   CatalogResponse,
   ChannelDetailResponse,
@@ -111,6 +113,7 @@ export default function App() {
   ]);
 
   const { history, recordPlay, updateProgress, getSavedPosition, removeHistoryItem, clearHistory } = useWatchHistory();
+  const { watchlist, isInWatchlist, toggleWatchlist, removeFromWatchlist, clearWatchlist } = useWatchlist();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const lastSyncRef = useRef<number>(Date.now());
@@ -238,6 +241,18 @@ export default function App() {
   }, [activeTab, movieLang, catalog?.movies]);
 
   const handleBack = useCallback(() => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => void;
+    };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      if (typeof doc.exitFullscreen === 'function') {
+        doc.exitFullscreen().catch(() => {});
+      } else if (typeof doc.webkitExitFullscreen === 'function') {
+        doc.webkitExitFullscreen();
+      }
+      return;
+    }
     if (playerSession) {
       setPlayerSession(null);
       return;
@@ -485,6 +500,16 @@ export default function App() {
 
   const watchApneStatus = catalog?.sources.find((s) => s.id === 'watchapne');
 
+  const continueWatchingProgress = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const entry of history) {
+      if (entry.positionSeconds && entry.durationSeconds && entry.durationSeconds > 0) {
+        map[entry.item.url] = Math.round((entry.positionSeconds / entry.durationSeconds) * 100);
+      }
+    }
+    return map;
+  }, [history]);
+
   const openChannel = (slug: string) => {
     setSelectedChannelSlug(slug);
     setActiveTab('channels');
@@ -670,14 +695,24 @@ export default function App() {
               </span>
             </div>
             {searchResults.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-[#13151E] p-10 text-center">
+              <div className="flex flex-col items-center gap-4 rounded-2xl border border-white/10 bg-[#13151E] p-10 text-center">
                 <p className="text-sm text-zinc-300">
                   No shows, movies, or series matched &ldquo;{searchQuery}&rdquo;.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchOpen(false);
+                  }}
+                  className="tv-focusable rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  Clear Search
+                </button>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                {searchResults.map((item) => (
+                {searchResults.slice(0, visibleLimit).map((item) => (
                   <MediaCard key={item.id} item={item} onSelect={handleSelectItem} />
                 ))}
               </div>
@@ -685,9 +720,63 @@ export default function App() {
           </section>
         ) : (
           <>
-            {/* HOME VIEW: Trending TV, Trending Movies, Trending Web Series up top; Channels pushed to bottom */}
+            {/* HOME VIEW: Hero Spotlight + My List + Continue Watching + Trending */}
             {activeTab === 'home' && catalog && (
               <div className="space-y-10">
+                {catalog.featured && (
+                  <HeroSpotlight
+                    item={catalog.featured}
+                    inWatchlist={isInWatchlist(catalog.featured.url)}
+                    onSelect={handleSelectItem}
+                    onToggleWatchlist={toggleWatchlist}
+                  />
+                )}
+
+                {catalog.shows.length === 0 &&
+                  catalog.movies.length === 0 &&
+                  catalog.webSeries.length === 0 && (
+                    <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6 sm:flex-row sm:items-center">
+                      <div className="flex items-center gap-3 text-sm text-amber-100">
+                        <AlertCircle className="h-5 w-5 shrink-0 text-amber-400" aria-hidden="true" />
+                        <div>
+                          <p className="font-semibold">Content temporarily unavailable</p>
+                          <p className="mt-0.5 text-xs text-amber-200/80">
+                            Upstream sources returned 0 items (possible Cloudflare block or network timeout).
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => fetchCatalog(true)}
+                          disabled={refreshing}
+                          className="tv-focusable inline-flex items-center gap-2 rounded-lg bg-[#E50914] px-4 py-2 text-xs font-semibold text-white hover:bg-[#F42432] disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                          <span>{refreshing ? 'Retrying...' : 'Retry'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSettingsOpen(true)}
+                          className="tv-focusable rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-xs font-medium text-white hover:bg-white/20"
+                        >
+                          Settings
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                {watchlist.length > 0 && (
+                  <MediaRow
+                    title="My List"
+                    subtitle="Bookmarked shows, movies, and series"
+                    items={watchlist}
+                    onSelect={handleSelectItem}
+                    onRemoveItem={(item) => removeFromWatchlist(item.url)}
+                    onClearAll={clearWatchlist}
+                  />
+                )}
+
                 {history.length > 0 && (
                   <MediaRow
                     title="Continue Watching"
@@ -696,6 +785,7 @@ export default function App() {
                     onSelect={handleSelectItem}
                     onRemoveItem={(item) => removeHistoryItem(item.url)}
                     onClearAll={clearHistory}
+                    progressByUrl={continueWatchingProgress}
                   />
                 )}
 
@@ -1213,6 +1303,8 @@ export default function App() {
         {selectedItem && !playerSession && (
           <MediaDetailModal
             item={selectedItem}
+            inWatchlist={isInWatchlist(selectedItem.url)}
+            onToggleWatchlist={toggleWatchlist}
             onPlay={handleStartPlay}
             onClose={() => setSelectedItem(null)}
           />
@@ -1229,6 +1321,16 @@ export default function App() {
             onSelectEpisode={(idx) => {
               const ep = playerSession.episodes?.[idx];
               if (!ep) return;
+              recordPlay({
+                id: ep.id,
+                title: ep.title,
+                url: ep.url,
+                image: ep.image || selectedItem?.image || '',
+                kind: 'episode',
+                channel: selectedItem?.channel,
+                channelSlug: selectedItem?.channelSlug,
+                sourceDomain: selectedItem?.sourceDomain || 'apnetv.xyz',
+              });
               setPlayerSession({
                 targetUrl: ep.url,
                 targetTitle: ep.title,
@@ -1247,6 +1349,10 @@ export default function App() {
             clientPopupsBlocked={clientPopupsBlocked}
             onRefresh={() => fetchCatalog(true)}
             refreshing={refreshing}
+            onClearLocalData={() => {
+              clearHistory();
+              clearWatchlist();
+            }}
             onImportedWebSeries={(items) => {
               setCatalog((prev) =>
                 prev

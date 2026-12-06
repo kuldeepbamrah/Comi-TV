@@ -9,6 +9,7 @@ export const LOG_DIR = path.resolve(ROOT_DIR, 'logs');
 export const LOG_FILE = path.resolve(LOG_DIR, 'scraper-diagnostics.log');
 export const IMPORTED_WS_FILE = path.resolve(LOG_DIR, 'imported-webseries.json');
 export const CATALOG_SNAPSHOT_FILE = path.resolve(LOG_DIR, 'catalog-snapshot.json');
+export const CATALOG_SEED_FILE = path.resolve(ROOT_DIR, 'data', 'catalog-seed.json');
 export const POSTER_CACHE_FILE = path.resolve(LOG_DIR, 'poster-cache.json');
 export const MAX_LOG_BYTES = 512 * 1024;
 

@@ -11,12 +11,47 @@ export interface WatchHistoryEntry {
   durationSeconds?: number;
 }
 
+/**
+ * Produces a stable key per show/movie/series so watching multiple episodes
+ * of the same show updates one Continue Watching card instead of duplicating it.
+ */
+export function getSeriesKey(item: MediaItem): string {
+  try {
+    const u = new URL(item.url);
+    const parts = u.pathname.split('/').filter(Boolean);
+    // e.g. /Hindi-Serial/show/289174/Yeh-Rishta-Kya-Kehlata-Hai -> yeh-rishta-kya-kehlata-hai
+    const showIdx = parts.findIndex((p) => p.toLowerCase() === 'show');
+    if (showIdx !== -1 && parts[showIdx + 2]) {
+      return `${u.hostname}:show:${parts[showIdx + 2].toLowerCase()}`;
+    }
+    // e.g. /Hindi-Serial/Yeh-Rishta-Kya-Kehlata-Hai -> yeh-rishta-kya-kehlata-hai
+    if (parts.length >= 2 && /hindi-serial|web-series/i.test(parts[0])) {
+      return `${u.hostname}:show:${parts[1].toLowerCase()}`;
+    }
+    return `${u.hostname}:${u.pathname.toLowerCase()}`;
+  } catch {
+    return item.title.split('—')[0].trim().toLowerCase() || item.url;
+  }
+}
+
+export function deduplicateHistory(entries: WatchHistoryEntry[]): WatchHistoryEntry[] {
+  const seen = new Set<string>();
+  const result: WatchHistoryEntry[] = [];
+  for (const entry of entries) {
+    const key = getSeriesKey(entry.item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(entry);
+  }
+  return result.slice(0, MAX_HISTORY_ITEMS);
+}
+
 function readStoredHistory(): WatchHistoryEntry[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as WatchHistoryEntry[]) : [];
+    return Array.isArray(parsed) ? deduplicateHistory(parsed as WatchHistoryEntry[]) : [];
   } catch {
     return [];
   }
@@ -35,14 +70,19 @@ export function useWatchHistory() {
 
   const recordPlay = useCallback((item: MediaItem) => {
     setHistory((prev) => {
-      const existing = prev.find((e) => e.item.url === item.url);
+      const seriesKey = getSeriesKey(item);
+      const existing = prev.find(
+        (e) => e.item.url === item.url || getSeriesKey(e.item) === seriesKey
+      );
       const nextEntry: WatchHistoryEntry = {
         item,
         playedAt: new Date().toISOString(),
-        positionSeconds: existing?.positionSeconds,
-        durationSeconds: existing?.durationSeconds,
+        positionSeconds: existing?.item.url === item.url ? existing.positionSeconds : undefined,
+        durationSeconds: existing?.item.url === item.url ? existing.durationSeconds : undefined,
       };
-      const filtered = prev.filter((e) => e.item.url !== item.url);
+      const filtered = prev.filter(
+        (e) => e.item.url !== item.url && getSeriesKey(e.item) !== seriesKey
+      );
       return [nextEntry, ...filtered].slice(0, MAX_HISTORY_ITEMS);
     });
   }, []);

@@ -17,7 +17,7 @@ export function RemotePad({ hasModalOpen, onBack, onClose }: RemotePadProps) {
   return (
     <div
       aria-label="Virtual TV Remote Control"
-      className="fixed bottom-5 right-5 z-40 flex flex-col items-center gap-3 rounded-2xl border border-white/15 bg-[#13151E]/95 p-4 shadow-2xl backdrop-blur-md"
+      className="fixed bottom-5 right-5 z-[60] flex flex-col items-center gap-3 rounded-2xl border border-white/15 bg-[#13151E]/95 p-4 shadow-2xl backdrop-blur-md"
     >
       <div className="flex w-full items-center justify-between gap-4">
         <span className="text-xs font-medium text-zinc-300">TV D-Pad</span>

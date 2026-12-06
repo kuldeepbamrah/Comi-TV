@@ -10,6 +10,7 @@ interface MediaRowProps {
   onSelect: (item: MediaItem) => void;
   onRemoveItem?: (item: MediaItem) => void;
   onClearAll?: () => void;
+  progressByUrl?: Record<string, number>;
   onViewAll?: () => void;
   variant?: 'poster' | 'landscape';
 }
@@ -21,6 +22,7 @@ export function MediaRow({
   onSelect,
   onRemoveItem,
   onClearAll,
+  progressByUrl,
   onViewAll,
   variant = 'poster',
 }: MediaRowProps) {
@@ -104,6 +106,7 @@ export function MediaRow({
               item={item}
               onSelect={onSelect}
               onRemove={onRemoveItem ? () => onRemoveItem(item) : undefined}
+              progressPercent={progressByUrl?.[item.url]}
               variant={variant}
             />
           </div>

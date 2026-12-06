@@ -5,6 +5,64 @@ import { ALLOWED_IMAGE_HOSTS, ALLOWED_SCRAPE_HOSTS, CHROME_UA } from './config.t
 import { isSafeAllowedUrl, validatePublicHttpsUrl } from './security.ts';
 
 const execFileAsync = promisify(execFile);
+const MAX_HTML_BYTES = 2 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+// Polite per-domain throttling & circuit breaker to prevent upstream IP blocks
+const MIN_DOMAIN_GAP_MS = 450;
+const CIRCUIT_COOLDOWN_MS = 30 * 60 * 1000;
+
+const domainLastRequestAt = new Map<string, number>();
+const domainQueueTail = new Map<string, Promise<void>>();
+const domainFailures = new Map<string, number>();
+const domainCooldownUntil = new Map<string, number>();
+
+export function getDomainCooldownUntil(hostname: string): number | null {
+  const until = domainCooldownUntil.get(hostname.toLowerCase());
+  if (!until) return null;
+  if (Date.now() > until) {
+    domainCooldownUntil.delete(hostname.toLowerCase());
+    domainFailures.delete(hostname.toLowerCase());
+    return null;
+  }
+  return until;
+}
+
+function recordDomainOutcome(hostname: string, statusCode: number): void {
+  const key = hostname.toLowerCase();
+  if (statusCode === 403 || statusCode === 429) {
+    const fails = (domainFailures.get(key) || 0) + 1;
+    domainFailures.set(key, fails);
+    if (fails >= 2) {
+      domainCooldownUntil.set(key, Date.now() + CIRCUIT_COOLDOWN_MS);
+    }
+  } else if (statusCode >= 200 && statusCode < 400) {
+    domainFailures.delete(key);
+    domainCooldownUntil.delete(key);
+  }
+}
+
+async function scheduleDomainSlot(hostname: string): Promise<void> {
+  const key = hostname.toLowerCase();
+  const prev = domainQueueTail.get(key) || Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  domainQueueTail.set(key, prev.then(() => next));
+
+  await prev;
+  try {
+    const last = domainLastRequestAt.get(key) || 0;
+    const waitMs = Math.max(0, last + MIN_DOMAIN_GAP_MS - Date.now());
+    if (waitMs > 0) {
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+    domainLastRequestAt.set(key, Date.now());
+  } finally {
+    release();
+  }
+}
 
 export interface FetchHtmlResult {
   ok: boolean;
@@ -15,7 +73,6 @@ export interface FetchHtmlResult {
 
 function buildCurlResolveArgs(hostname: string, resolvedIp: string | null): string[] {
   if (!resolvedIp) return [];
-  // Format IPv6 addresses in brackets for curl --resolve
   const formattedIp = resolvedIp.includes(':') ? `[${resolvedIp}]` : resolvedIp;
   return ['--resolve', `${hostname}:443:${formattedIp}`];
 }
@@ -37,10 +94,6 @@ function detectCfOrError(statusCode: number, html: string): { ok: boolean; error
   return { ok: true };
 }
 
-/**
- * Performs an HTTPS request to a validated public URL using native fetch first,
- * falling back to IP-pinned curl if fetch fails or hits Cloudflare TLS checks.
- */
 export async function curlRequest(
   targetUrl: string,
   options?: { referer?: string; formBody?: Record<string, string>; timeoutMs?: number }
@@ -57,7 +110,18 @@ export async function curlRequest(
     if (refCheck) safeRefererUrl = refCheck.url;
   }
 
-  // Fast path: native fetch with connection pooling
+  const cooldownUntil = getDomainCooldownUntil(validated.url.hostname);
+  if (cooldownUntil) {
+    return {
+      ok: false,
+      statusCode: 429,
+      html: '',
+      error: `Domain cooldown active until ${new Date(cooldownUntil).toLocaleTimeString()}`,
+    };
+  }
+
+  await scheduleDomainSlot(validated.url.hostname);
+
   try {
     const headers: Record<string, string> = {
       'User-Agent': CHROME_UA,
@@ -80,12 +144,16 @@ export async function curlRequest(
     });
 
     const html = await res.text();
+    if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) {
+      return { ok: false, statusCode: 413, html: '', error: 'Upstream response exceeded 2 MB limit' };
+    }
     const check = detectCfOrError(res.status, html);
     if (check.ok) {
+      recordDomainOutcome(validated.url.hostname, res.status);
       return { ok: true, statusCode: res.status, html };
     }
-    // If Cloudflare blocked native fetch, fall through to curl with Chrome-like TLS
     if (res.status !== 403 && !html.includes('Just a moment')) {
+      recordDomainOutcome(validated.url.hostname, res.status || 403);
       return { ok: false, statusCode: res.status || 403, html, error: `HTTP ${res.status}` };
     }
   } catch {
@@ -125,7 +193,7 @@ export async function curlRequest(
 
   try {
     const { stdout } = await execFileAsync('curl', args, {
-      maxBuffer: 4 * 1024 * 1024,
+      maxBuffer: MAX_HTML_BYTES,
     });
     const markerIndex = stdout.lastIndexOf('\n__HTTP_CODE__:');
     if (markerIndex === -1) {
@@ -135,6 +203,7 @@ export async function curlRequest(
     const codeStr = stdout.slice(markerIndex + '\n__HTTP_CODE__:'.length).trim();
     const statusCode = Number.parseInt(codeStr, 10) || 0;
     const check = detectCfOrError(statusCode, html);
+    recordDomainOutcome(validated.url.hostname, statusCode || 403);
     if (!check.ok) {
       return { ok: false, statusCode: statusCode || 403, html, error: `HTTP ${statusCode}` };
     }
@@ -149,39 +218,59 @@ export async function curlRequest(
   }
 }
 
-/**
- * Fetches HTML from an allowlisted scrape host using native fetch first,
- * falling back to IP-pinned curl if Cloudflare blocks native fetch.
- */
-export async function fetchHtmlSafely(targetUrl: string, referer?: string): Promise<FetchHtmlResult> {
+export async function fetchHtmlSafely(
+  targetUrl: string,
+  referer?: string,
+  options?: { bypassCooldown?: boolean }
+): Promise<FetchHtmlResult> {
   const safeUrl = isSafeAllowedUrl(targetUrl, ALLOWED_SCRAPE_HOSTS);
   if (!safeUrl) {
     return { ok: false, statusCode: 400, html: '', error: 'URL host not in allowlist' };
   }
 
-  const safeReferer = referer && isSafeAllowedUrl(referer, ALLOWED_SCRAPE_HOSTS) ? referer : undefined;
-
-  // Fast path: native fetch
-  try {
-    const headers: Record<string, string> = {
-      'User-Agent': CHROME_UA,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-    };
-    if (safeReferer) headers.Referer = safeReferer;
-
-    const res = await fetch(safeUrl.toString(), {
-      headers,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(10000),
-    });
-    const html = await res.text();
-    const check = detectCfOrError(res.status, html);
-    if (check.ok) {
-      return { ok: true, statusCode: res.status, html };
+  if (!options?.bypassCooldown) {
+    const cooldownUntil = getDomainCooldownUntil(safeUrl.hostname);
+    if (cooldownUntil) {
+      return {
+        ok: false,
+        statusCode: 429,
+        html: '',
+        error: `Domain cooldown active until ${new Date(cooldownUntil).toLocaleTimeString()}`,
+      };
     }
-  } catch {
-    // Fall through to curl fallback
+  }
+
+  await scheduleDomainSlot(safeUrl.hostname);
+
+  const safeReferer = referer && isSafeAllowedUrl(referer, ALLOWED_SCRAPE_HOSTS) ? referer : undefined;
+  const skipNativeFetch = safeUrl.hostname.includes('watchapne');
+
+  if (!skipNativeFetch) {
+    try {
+      const headers: Record<string, string> = {
+        'User-Agent': CHROME_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      };
+      if (safeReferer) headers.Referer = safeReferer;
+
+      const res = await fetch(safeUrl.toString(), {
+        headers,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000),
+      });
+      const html = await res.text();
+      if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) {
+        return { ok: false, statusCode: 413, html: '', error: 'Upstream response exceeded 2 MB limit' };
+      }
+      const check = detectCfOrError(res.status, html);
+      if (check.ok) {
+        recordDomainOutcome(safeUrl.hostname, res.status);
+        return { ok: true, statusCode: res.status, html };
+      }
+    } catch {
+      // Fall through to curl fallback
+    }
   }
 
   const validated = await validatePublicHttpsUrl(safeUrl.toString());
@@ -198,9 +287,17 @@ export async function fetchHtmlSafely(targetUrl: string, referer?: string): Prom
     '-A',
     CHROME_UA,
     '-H',
-    'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
     '-H',
     'Accept-Language: en-US,en;q=0.9',
+    '-H',
+    'Upgrade-Insecure-Requests: 1',
+    '-H',
+    'Sec-Fetch-Dest: document',
+    '-H',
+    'Sec-Fetch-Mode: navigate',
+    '-H',
+    'Sec-Fetch-Site: cross-site',
   ];
 
   if (safeReferer) {
@@ -211,7 +308,7 @@ export async function fetchHtmlSafely(targetUrl: string, referer?: string): Prom
 
   try {
     const { stdout } = await execFileAsync('curl', args, {
-      maxBuffer: 8 * 1024 * 1024,
+      maxBuffer: MAX_HTML_BYTES,
     });
     const markerIndex = stdout.lastIndexOf('\n__HTTP_CODE__:');
     if (markerIndex === -1) {
@@ -221,6 +318,8 @@ export async function fetchHtmlSafely(targetUrl: string, referer?: string): Prom
     const codeStr = stdout.slice(markerIndex + '\n__HTTP_CODE__:'.length).trim();
     const statusCode = Number.parseInt(codeStr, 10) || 0;
     const check = detectCfOrError(statusCode, html);
+
+    recordDomainOutcome(safeUrl.hostname, statusCode || 403);
 
     if (!check.ok) {
       return {
@@ -259,7 +358,6 @@ export async function fetchImageBuffer(rawUrl: string): Promise<CachedImage | nu
       ? 'image/webp'
       : 'image/jpeg';
 
-  // Fast path: native fetch
   try {
     const res = await fetch(cacheKey, {
       headers: {
@@ -270,7 +368,7 @@ export async function fetchImageBuffer(rawUrl: string): Promise<CachedImage | nu
     });
     if (res.ok) {
       const arrayBuf = await res.arrayBuffer();
-      if (arrayBuf.byteLength > 0 && arrayBuf.byteLength <= 6 * 1024 * 1024) {
+      if (arrayBuf.byteLength > 0 && arrayBuf.byteLength <= MAX_IMAGE_BYTES) {
         const result: CachedImage = {
           buffer: Buffer.from(arrayBuf),
           contentType: res.headers.get('content-type') || fallbackContentType,
@@ -301,7 +399,7 @@ export async function fetchImageBuffer(rawUrl: string): Promise<CachedImage | nu
         `Referer: ${referer}`,
         cacheKey,
       ],
-      { encoding: 'buffer', maxBuffer: 6 * 1024 * 1024 }
+      { encoding: 'buffer', maxBuffer: MAX_IMAGE_BYTES }
     );
     if (stdout.byteLength > 0) {
       const result: CachedImage = {

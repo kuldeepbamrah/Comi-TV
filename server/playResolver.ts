@@ -56,43 +56,69 @@ export async function resolveMirrorChain(
     blockedAdsCount += stripAdsAndTrackers($);
 
     if (playerIframeSrc) {
-      if (playerIframeSrc.includes('justfingram.com') || playerIframeSrc.includes('play.php')) {
-        const playerRes = await curlRequest(playerIframeSrc, {
+      const validIframe = await validatePublicHttpsUrl(playerIframeSrc);
+      if (validIframe) {
+        const playerRes = await curlRequest(validIframe.url.toString(), {
           referer: `${currentOrigin}/`,
           timeoutMs: 6500,
         });
         if (playerRes.ok && playerRes.html) {
-          const keyMatch = playerRes.html.match(/var\s+k\s*=\s*["']([^"']+)["']/);
-          const videoMatch = playerRes.html.match(
-            /var\s+videoUrl\s*=\s*decodeUrl\(\s*["']([^"']+)["']\s*\)/
-          );
-          const mp4Match = playerRes.html.match(
-            /var\s+mp4FallbackUrl\s*=\s*["']([^"']+)["']\s*\?\s*decodeUrl/
-          );
+          // 1a. Justfingram XOR + Base64 decoder
+          if (playerIframeSrc.includes('justfingram.com') || playerIframeSrc.includes('play.php')) {
+            const keyMatch = playerRes.html.match(/var\s+k\s*=\s*["']([^"']+)["']/);
+            const videoMatch = playerRes.html.match(
+              /var\s+videoUrl\s*=\s*decodeUrl\(\s*["']([^"']+)["']\s*\)/
+            );
+            const mp4Match = playerRes.html.match(
+              /var\s+mp4FallbackUrl\s*=\s*["']([^"']+)["']\s*\?\s*decodeUrl/
+            );
 
-          const key = keyMatch?.[1] || '';
-          const rawHls = videoMatch?.[1] ? decodeJustfingramUrl(videoMatch[1], key) : '';
-          const rawMp4 = mp4Match?.[1] ? decodeJustfingramUrl(mp4Match[1], key) : '';
+            const key = keyMatch?.[1] || '';
+            const rawHls = videoMatch?.[1] ? decodeJustfingramUrl(videoMatch[1], key) : '';
+            const rawMp4 = mp4Match?.[1] ? decodeJustfingramUrl(mp4Match[1], key) : '';
 
-          const validHls = rawHls ? await validatePublicHttpsUrl(rawHls) : null;
-          const validMp4 = rawMp4 ? await validatePublicHttpsUrl(rawMp4) : null;
+            const validHls = rawHls ? await validatePublicHttpsUrl(rawHls) : null;
+            const validMp4 = rawMp4 ? await validatePublicHttpsUrl(rawMp4) : null;
 
-          if (validHls || validMp4) {
-            return {
-              hlsUrl: validHls ? validHls.url.toString() : null,
-              mp4Url: validMp4 ? validMp4.url.toString() : null,
-              embedUrl: null,
-              blockedAdsCount,
-            };
+            if (validHls || validMp4) {
+              return {
+                hlsUrl: validHls ? validHls.url.toString() : null,
+                mp4Url: validMp4 ? validMp4.url.toString() : null,
+                embedUrl: null,
+                blockedAdsCount,
+              };
+            }
+          }
+
+          // 1b. Generic direct .m3u8 / .mp4 extraction from any embed iframe HTML
+          const directPatterns = [
+            /(?:file|src|source|hlsUrl|videoUrl)\s*[:=]\s*["'](https:\/\/[^"'\s<>]+\.(?:m3u8|mp4)(?:\?[^"'\s<>]*)?)["']/i,
+            /<source[^>]+src=["'](https:\/\/[^"'\s<>]+\.(?:m3u8|mp4)(?:\?[^"'\s<>]*)?)["']/i,
+            /(https:\/\/[^"'\s<>\\]+\.(?:m3u8|mp4)(?:\?[^"'\s<>\\]*)?)/i,
+          ];
+          for (const pattern of directPatterns) {
+            const match = playerRes.html.match(pattern);
+            if (match?.[1]) {
+              const validStream = await validatePublicHttpsUrl(match[1]);
+              if (validStream) {
+                const str = validStream.url.toString();
+                const isHls = /\.m3u8(\?|$)/i.test(str);
+                return {
+                  hlsUrl: isHls ? str : null,
+                  mp4Url: isHls ? null : str,
+                  embedUrl: null,
+                  blockedAdsCount,
+                };
+              }
+            }
           }
         }
       }
 
-      const validEmbed = await validatePublicHttpsUrl(playerIframeSrc);
       return {
         hlsUrl: null,
         mp4Url: null,
-        embedUrl: validEmbed ? validEmbed.url.toString() : null,
+        embedUrl: validIframe ? validIframe.url.toString() : null,
         blockedAdsCount,
       };
     }

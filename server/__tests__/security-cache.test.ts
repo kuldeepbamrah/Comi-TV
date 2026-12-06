@@ -12,10 +12,12 @@ describe('security helpers', () => {
     expect(isSafeAllowedUrl('https://user:pass@apnetv.xyz/', ALLOWED_SCRAPE_HOSTS)).toBeNull();
   });
 
-  it('sanitizes hrefs and blocks javascript:/data: URIs', () => {
+  it('sanitizes hrefs and blocks javascript:, data:, file:, and intent: URIs', () => {
     expect(sanitizeHref('/Hindi-Serial/Test', 'https://apnetv.xyz')).toBe('https://apnetv.xyz/Hindi-Serial/Test');
     expect(sanitizeHref('javascript:alert(1)', 'https://apnetv.xyz')).toBe('');
     expect(sanitizeHref('data:text/html,hi', 'https://apnetv.xyz')).toBe('');
+    expect(sanitizeHref('file:///etc/passwd', 'https://apnetv.xyz')).toBe('');
+    expect(sanitizeHref('intent://scan/#Intent;scheme=zxing;end', 'https://apnetv.xyz')).toBe('');
   });
 
   it('detects private and loopback IP addresses', () => {

@@ -6,10 +6,17 @@ interface MediaCardProps {
   item: MediaItem;
   onSelect: (item: MediaItem) => void;
   onRemove?: () => void;
+  progressPercent?: number;
   variant?: 'poster' | 'landscape';
 }
 
-export function MediaCard({ item, onSelect, onRemove, variant = 'poster' }: MediaCardProps) {
+export function MediaCard({
+  item,
+  onSelect,
+  onRemove,
+  progressPercent,
+  variant = 'poster',
+}: MediaCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
   const aspectClass = variant === 'landscape' ? 'aspect-video' : 'aspect-[3/4]';
@@ -58,8 +65,8 @@ export function MediaCard({ item, onSelect, onRemove, variant = 'poster' }: Medi
             e.stopPropagation();
             onRemove();
           }}
-          aria-label={`Remove ${item.title} from Continue Watching`}
-          title="Remove from Continue Watching"
+          aria-label={`Remove ${item.title}`}
+          title="Remove"
           className="tv-focusable absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/80 text-zinc-200 opacity-90 transition-colors hover:bg-[#E50914] hover:text-white"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -86,7 +93,7 @@ export function MediaCard({ item, onSelect, onRemove, variant = 'poster' }: Medi
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="tv-focus-zoom h-full w-full object-cover transition-transform duration-200 ease-out"
+            className="tv-focus-zoom h-full w-full bg-[#13151E] object-contain transition-transform duration-200 ease-out"
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-[#1C1F2E] via-[#13151E] to-[#0D0E14] p-4 text-center">
@@ -105,6 +112,18 @@ export function MediaCard({ item, onSelect, onRemove, variant = 'poster' }: Medi
         <div className="tv-focus-reveal pointer-events-none absolute bottom-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/75 text-white opacity-0 transition-opacity duration-150">
           <Play className="h-4 w-4 fill-current" aria-hidden="true" />
         </div>
+
+        {typeof progressPercent === 'number' && progressPercent > 0 && (
+          <div
+            aria-label={`${Math.round(progressPercent)}% watched`}
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-white/20"
+          >
+            <div
+              className="h-full bg-[#E50914]"
+              style={{ width: `${Math.min(100, Math.max(4, progressPercent))}%` }}
+            />
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col gap-1 p-3.5">

@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as cheerio from 'cheerio';
 import type { CatalogResponse, DiagnosticEntry, MediaItem } from '../src/types.ts';
 import {
+  CATALOG_SEED_FILE,
   CATALOG_SNAPSHOT_FILE,
   IMPORTED_WS_FILE,
   LOG_DIR,
@@ -155,22 +156,25 @@ export function saveImportedWebSeries(items: MediaItem[]): void {
 }
 
 export function loadCatalogSnapshot(): CatalogResponse | null {
-  try {
-    if (
-      !CATALOG_SNAPSHOT_FILE.startsWith(LOG_DIR + path.sep) ||
-      !fs.existsSync(CATALOG_SNAPSHOT_FILE)
-    ) {
-      return null;
+  const candidates = [
+    { file: CATALOG_SNAPSHOT_FILE, baseDir: LOG_DIR },
+    { file: CATALOG_SEED_FILE, baseDir: path.dirname(CATALOG_SEED_FILE) },
+  ];
+  for (const { file, baseDir } of candidates) {
+    try {
+      if (!file.startsWith(baseDir + path.sep) || !fs.existsSync(file)) {
+        continue;
+      }
+      const raw = fs.readFileSync(file, 'utf8');
+      const parsed = JSON.parse(raw) as CatalogResponse;
+      if (parsed && Array.isArray(parsed.shows) && Array.isArray(parsed.movies)) {
+        return parsed;
+      }
+    } catch {
+      // Try next fallback
     }
-    const raw = fs.readFileSync(CATALOG_SNAPSHOT_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as CatalogResponse;
-    if (!parsed || !Array.isArray(parsed.shows) || !Array.isArray(parsed.movies)) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
   }
+  return null;
 }
 
 export function saveCatalogSnapshot(catalog: CatalogResponse): void {
