@@ -1349,6 +1349,10 @@ export default function App() {
             clientPopupsBlocked={clientPopupsBlocked}
             onRefresh={() => fetchCatalog(true)}
             refreshing={refreshing}
+            onClearLocalData={() => {
+              clearHistory();
+              clearWatchlist();
+            }}
             onImportedWebSeries={(items) => {
               setCatalog((prev) =>
                 prev

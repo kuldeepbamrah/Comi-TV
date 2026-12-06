@@ -74,6 +74,7 @@ export function VideoPlayerModal({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -244,6 +245,16 @@ export function VideoPlayerModal({
     const video = videoRef.current;
     if (!video) return;
     video.muted = !video.muted;
+    setIsMuted(video.muted);
+  }, []);
+
+  const handleVolumeChange = useCallback((nextVol: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVol));
+    setVolume(clamped);
+    const video = videoRef.current;
+    if (!video) return;
+    video.volume = clamped;
+    video.muted = clamped === 0;
     setIsMuted(video.muted);
   }, []);
 
@@ -508,58 +519,73 @@ export function VideoPlayerModal({
             className="h-full w-full border-0"
           />
         ) : (
-          <video
-            ref={videoRef}
-            poster={streamData?.posterUrl || undefined}
-            playsInline
-            onClick={togglePlay}
-            {...({ 'x-webkit-airplay': 'allow' } as Record<string, string>)}
-            onPlay={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
-            onDurationChange={(e) => {
-              const d = e.currentTarget.duration;
-              if (Number.isFinite(d) && d > 0) setDuration(d);
-            }}
-            onLoadedMetadata={(e) => {
-              const video = e.currentTarget;
-              if (Number.isFinite(video.duration) && video.duration > 0) {
-                setDuration(video.duration);
-              }
-              if (
-                !appliedInitialSeekRef.current &&
-                initialTimeSeconds > 5 &&
-                Number.isFinite(video.duration) &&
-                initialTimeSeconds < video.duration - 5
-              ) {
-                appliedInitialSeekRef.current = true;
-                video.currentTime = initialTimeSeconds;
-                setCurrentTime(initialTimeSeconds);
-              }
-            }}
-            onTimeUpdate={(e) => {
-              const video = e.currentTarget;
-              setCurrentTime(video.currentTime);
-              if (Number.isFinite(video.duration) && video.duration > 0) {
-                setDuration(video.duration);
-              }
-              if (!onProgress) return;
-              const now = Date.now();
-              if (now - lastProgressSyncRef.current < 3000) return;
-              if (video.currentTime > 0 && Number.isFinite(video.duration) && video.duration > 0) {
-                lastProgressSyncRef.current = now;
-                onProgress(targetUrl, video.currentTime, video.duration);
-              }
-            }}
-            onVolumeChange={(e) => setIsMuted(e.currentTarget.muted)}
-            onError={() => {
-              if (!useMp4Fallback && streamData?.mp4Url) {
-                setUseMp4Fallback(true);
-              } else {
-                setError('Video playback error. Try switching to another server below.');
-              }
-            }}
-            className="h-full max-h-full w-full cursor-pointer object-contain"
-          />
+          <>
+            <video
+              ref={videoRef}
+              poster={streamData?.posterUrl || undefined}
+              playsInline
+              onClick={togglePlay}
+              {...({ 'x-webkit-airplay': 'allow' } as Record<string, string>)}
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+              onDurationChange={(e) => {
+                const d = e.currentTarget.duration;
+                if (Number.isFinite(d) && d > 0) setDuration(d);
+              }}
+              onLoadedMetadata={(e) => {
+                const video = e.currentTarget;
+                if (Number.isFinite(video.duration) && video.duration > 0) {
+                  setDuration(video.duration);
+                }
+                if (
+                  !appliedInitialSeekRef.current &&
+                  initialTimeSeconds > 5 &&
+                  Number.isFinite(video.duration) &&
+                  initialTimeSeconds < video.duration - 5
+                ) {
+                  appliedInitialSeekRef.current = true;
+                  video.currentTime = initialTimeSeconds;
+                  setCurrentTime(initialTimeSeconds);
+                }
+              }}
+              onTimeUpdate={(e) => {
+                const video = e.currentTarget;
+                setCurrentTime(video.currentTime);
+                if (Number.isFinite(video.duration) && video.duration > 0) {
+                  setDuration(video.duration);
+                }
+                if (!onProgress) return;
+                const now = Date.now();
+                if (now - lastProgressSyncRef.current < 3000) return;
+                if (video.currentTime > 0 && Number.isFinite(video.duration) && video.duration > 0) {
+                  lastProgressSyncRef.current = now;
+                  onProgress(targetUrl, video.currentTime, video.duration);
+                }
+              }}
+              onVolumeChange={(e) => {
+                setIsMuted(e.currentTarget.muted);
+                setVolume(e.currentTarget.volume);
+              }}
+              onError={() => {
+                if (!useMp4Fallback && streamData?.mp4Url) {
+                  setUseMp4Fallback(true);
+                } else {
+                  setError('Video playback error. Try switching to another server below.');
+                }
+              }}
+              className="h-full max-h-full w-full cursor-pointer object-contain"
+            />
+            {!isPlaying && !hudText && (
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label="Play video"
+                className="absolute z-20 flex h-16 w-16 items-center justify-center rounded-full border border-white/25 bg-black/75 text-white shadow-2xl transition-transform hover:scale-110 hover:bg-[#E50914]"
+              >
+                <Play className="ml-0.5 h-7 w-7 fill-current" aria-hidden="true" />
+              </button>
+            )}
+          </>
         )}
       </div>
 
@@ -655,12 +681,24 @@ export function VideoPlayerModal({
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
                 className="tv-focusable inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#13151E] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-white/30 hover:text-white"
               >
-                {isMuted ? (
+                {isMuted || volume === 0 ? (
                   <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
                 ) : (
                   <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
               </button>
+              <input
+                id="player-volume-slider"
+                name="volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isMuted ? 0 : volume}
+                onChange={(e) => handleVolumeChange(Number.parseFloat(e.target.value))}
+                aria-label="Volume"
+                className="tv-focusable hidden h-1.5 w-20 cursor-pointer accent-[#E50914] sm:block"
+              />
             </>
           )}
 

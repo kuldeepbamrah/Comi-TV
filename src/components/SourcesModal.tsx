@@ -28,6 +28,7 @@ interface SourcesModalProps {
   onRefresh: () => void;
   refreshing: boolean;
   onImportedWebSeries: (items: MediaItem[]) => void;
+  onClearLocalData?: () => void;
   onClose: () => void;
 }
 
@@ -38,6 +39,7 @@ export function SourcesModal({
   onRefresh,
   refreshing,
   onImportedWebSeries,
+  onClearLocalData,
   onClose,
 }: SourcesModalProps) {
   const [htmlInput, setHtmlInput] = useState('');
@@ -57,6 +59,7 @@ export function SourcesModal({
   const [lowGpuMode, setLowGpuMode] = useState<boolean>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('tv-low-gpu')
   );
+  const [localCleared, setLocalCleared] = useState(false);
 
   const toggleLowGpuMode = () => {
     const next = !lowGpuMode;
@@ -274,6 +277,27 @@ export function SourcesModal({
               {lowGpuMode ? 'Enabled' : 'Disabled'}
             </button>
           </div>
+
+          {onClearLocalData && (
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#171A25] p-4">
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold text-white">Privacy &amp; Device-Only Storage</p>
+                <p className="text-xs text-zinc-400">
+                  Watch history, My List, and preferences stay strictly on this device and are never uploaded.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearLocalData();
+                  setLocalCleared(true);
+                }}
+                className="tv-focusable shrink-0 rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-200"
+              >
+                {localCleared ? 'Cleared' : 'Clear Local Data'}
+              </button>
+            </div>
+          )}
 
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
