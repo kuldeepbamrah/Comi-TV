@@ -58,6 +58,7 @@ export function VideoPlayerModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [useMp4Fallback, setUseMp4Fallback] = useState(false);
+  const [useStreamProxy, setUseStreamProxy] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -76,6 +77,7 @@ export function VideoPlayerModal({
   useEffect(() => {
     setMirrorIndex(0);
     setUseMp4Fallback(false);
+    setUseStreamProxy(false);
     appliedInitialSeekRef.current = false;
     lastProgressSyncRef.current = 0;
   }, [targetUrl]);
@@ -84,6 +86,7 @@ export function VideoPlayerModal({
     setLoading(true);
     setError(null);
     setUseMp4Fallback(false);
+    setUseStreamProxy(false);
 
     try {
       const res = await fetch(
@@ -118,12 +121,16 @@ export function VideoPlayerModal({
       hlsRef.current = null;
     }
 
-    const hlsUrl = !useMp4Fallback ? streamData.hlsUrl : null;
+    const rawHlsUrl = !useMp4Fallback ? streamData.hlsUrl : null;
+    const hlsUrl =
+      rawHlsUrl && useStreamProxy
+        ? `/api/stream-proxy?url=${encodeURIComponent(rawHlsUrl)}`
+        : rawHlsUrl;
     const mp4Url = streamData.mp4Url;
 
     // Prefer native HLS on Safari / iOS first so hardware AirPlay receives the real .m3u8 URL
     const supportsNativeHls = Boolean(
-      video.canPlayType('application/vnd.apple.mpegurl')
+      !useStreamProxy && video.canPlayType('application/vnd.apple.mpegurl')
     );
 
     if (hlsUrl) {
@@ -147,7 +154,9 @@ export function VideoPlayerModal({
           if (data.fatal) {
             hls.destroy();
             hlsRef.current = null;
-            if (mp4Url) {
+            if (!useStreamProxy && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              setUseStreamProxy(true);
+            } else if (mp4Url) {
               setUseMp4Fallback(true);
             } else {
               setError('HLS stream failed to load. Try switching server below.');
@@ -173,7 +182,7 @@ export function VideoPlayerModal({
         hlsRef.current = null;
       }
     };
-  }, [streamData, useMp4Fallback]);
+  }, [streamData, useMp4Fallback, useStreamProxy]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;

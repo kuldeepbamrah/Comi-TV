@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bookmark,
+  Check,
   ChevronLeft,
   ChevronRight,
   Film,
@@ -12,6 +14,8 @@ import type { EpisodeEntry, MediaDetailResponse, MediaItem } from '../types.ts';
 
 interface MediaDetailModalProps {
   item: MediaItem;
+  inWatchlist?: boolean;
+  onToggleWatchlist?: (item: MediaItem) => void;
   onPlay: (
     url: string,
     title: string,
@@ -21,7 +25,13 @@ interface MediaDetailModalProps {
   onClose: () => void;
 }
 
-export function MediaDetailModal({ item, onPlay, onClose }: MediaDetailModalProps) {
+export function MediaDetailModal({
+  item,
+  inWatchlist = false,
+  onToggleWatchlist,
+  onPlay,
+  onClose,
+}: MediaDetailModalProps) {
   const [details, setDetails] = useState<MediaDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -189,6 +199,30 @@ export function MediaDetailModal({ item, onPlay, onClose }: MediaDetailModalProp
                           ? 'Play Movie'
                           : 'Play Now'}
                     </span>
+                  </button>
+                )}
+                {onToggleWatchlist && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onToggleWatchlist({
+                        ...item,
+                        title: displayTitle,
+                        image: displayImage,
+                      })
+                    }
+                    className={`tv-focusable inline-flex items-center gap-2 rounded-lg border px-5 py-3 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      inWatchlist
+                        ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                        : 'border-white/15 bg-white/5 text-zinc-100 hover:bg-white/15'
+                    }`}
+                  >
+                    {inWatchlist ? (
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Bookmark className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    <span>{inWatchlist ? 'In My List' : '+ My List'}</span>
                   </button>
                 )}
               </div>

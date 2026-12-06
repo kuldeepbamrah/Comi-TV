@@ -29,6 +29,7 @@ const VideoPlayerModal = lazy(() =>
   import('./components/VideoPlayerModal.tsx').then((m) => ({ default: m.VideoPlayerModal }))
 );
 import { useWatchHistory } from './hooks/useWatchHistory.ts';
+import { useWatchlist } from './hooks/useWatchlist.ts';
 import type {
   CatalogResponse,
   ChannelDetailResponse,
@@ -111,6 +112,7 @@ export default function App() {
   ]);
 
   const { history, recordPlay, updateProgress, getSavedPosition, removeHistoryItem, clearHistory } = useWatchHistory();
+  const { watchlist, isInWatchlist, toggleWatchlist, removeFromWatchlist, clearWatchlist } = useWatchlist();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const lastSyncRef = useRef<number>(Date.now());
@@ -734,6 +736,17 @@ export default function App() {
                     </div>
                   )}
 
+                {watchlist.length > 0 && (
+                  <MediaRow
+                    title="My List"
+                    subtitle="Bookmarked shows, movies, and series"
+                    items={watchlist}
+                    onSelect={handleSelectItem}
+                    onRemoveItem={(item) => removeFromWatchlist(item.url)}
+                    onClearAll={clearWatchlist}
+                  />
+                )}
+
                 {history.length > 0 && (
                   <MediaRow
                     title="Continue Watching"
@@ -1259,6 +1272,8 @@ export default function App() {
         {selectedItem && !playerSession && (
           <MediaDetailModal
             item={selectedItem}
+            inWatchlist={isInWatchlist(selectedItem.url)}
+            onToggleWatchlist={toggleWatchlist}
             onPlay={handleStartPlay}
             onClose={() => setSelectedItem(null)}
           />
