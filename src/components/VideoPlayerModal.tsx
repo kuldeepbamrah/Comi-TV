@@ -166,7 +166,7 @@ export function VideoPlayerModal({
   // Attach HLS or MP4 stream to <video>
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !streamData) return;
+    if (loading || !video || !streamData) return;
 
     if (hlsRef.current) {
       hlsRef.current.destroy();
@@ -191,7 +191,7 @@ export function VideoPlayerModal({
         video.play().catch(() => {});
       } else if (Hls.isSupported()) {
         const hls = new Hls({
-          enableWorker: true,
+          enableWorker: false,
           lowLatencyMode: false,
         });
         hlsRef.current = hls;
@@ -234,7 +234,7 @@ export function VideoPlayerModal({
         hlsRef.current = null;
       }
     };
-  }, [streamData, useMp4Fallback, useStreamProxy]);
+  }, [loading, streamData, useMp4Fallback, useStreamProxy]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;

@@ -341,7 +341,13 @@ export function MediaDetailModal({
                   })}
                 </div>
               </div>
-            ) : null}
+            ) : (
+              <p className="py-2 text-xs text-zinc-400">
+                {item.kind === 'movie'
+                  ? 'Ready to stream — click Play Movie above to start playback.'
+                  : 'No playable episodes are currently listed upstream for this title.'}
+              </p>
+            )}
           </div>
         </div>
       </div>
