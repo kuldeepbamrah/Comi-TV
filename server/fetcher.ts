@@ -160,28 +160,31 @@ export async function fetchHtmlSafely(targetUrl: string, referer?: string): Prom
   }
 
   const safeReferer = referer && isSafeAllowedUrl(referer, ALLOWED_SCRAPE_HOSTS) ? referer : undefined;
+  const skipNativeFetch = safeUrl.hostname.includes('watchapne');
 
-  // Fast path: native fetch
-  try {
-    const headers: Record<string, string> = {
-      'User-Agent': CHROME_UA,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-    };
-    if (safeReferer) headers.Referer = safeReferer;
+  // Fast path: native fetch (skip for Cloudflare-strict hosts like watchapne.biz to avoid double-hit 403s)
+  if (!skipNativeFetch) {
+    try {
+      const headers: Record<string, string> = {
+        'User-Agent': CHROME_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      };
+      if (safeReferer) headers.Referer = safeReferer;
 
-    const res = await fetch(safeUrl.toString(), {
-      headers,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(10000),
-    });
-    const html = await res.text();
-    const check = detectCfOrError(res.status, html);
-    if (check.ok) {
-      return { ok: true, statusCode: res.status, html };
+      const res = await fetch(safeUrl.toString(), {
+        headers,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000),
+      });
+      const html = await res.text();
+      const check = detectCfOrError(res.status, html);
+      if (check.ok) {
+        return { ok: true, statusCode: res.status, html };
+      }
+    } catch {
+      // Fall through to curl fallback
     }
-  } catch {
-    // Fall through to curl fallback
   }
 
   const validated = await validatePublicHttpsUrl(safeUrl.toString());
@@ -198,9 +201,17 @@ export async function fetchHtmlSafely(targetUrl: string, referer?: string): Prom
     '-A',
     CHROME_UA,
     '-H',
-    'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
     '-H',
     'Accept-Language: en-US,en;q=0.9',
+    '-H',
+    'Upgrade-Insecure-Requests: 1',
+    '-H',
+    'Sec-Fetch-Dest: document',
+    '-H',
+    'Sec-Fetch-Mode: navigate',
+    '-H',
+    'Sec-Fetch-Site: cross-site',
   ];
 
   if (safeReferer) {

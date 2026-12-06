@@ -268,6 +268,15 @@ async function scrapeCatalog(): Promise<CatalogResponse> {
       fetchedAt: nowIso,
     });
   } else {
+    // Preserve previously cached web series from disk snapshot if Cloudflare blocks this poll
+    const prevSnapshot = loadCatalogSnapshot();
+    if (prevSnapshot?.webSeries?.length) {
+      for (const ws of prevSnapshot.webSeries) {
+        if (!webSeries.some((item) => item.url === ws.url)) {
+          webSeries.push(ws);
+        }
+      }
+    }
     sources.push({
       id: 'watchapne',
       name: 'WatchApne Web Series',
