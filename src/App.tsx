@@ -238,6 +238,18 @@ export default function App() {
   }, [activeTab, movieLang, catalog?.movies]);
 
   const handleBack = useCallback(() => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => void;
+    };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      if (typeof doc.exitFullscreen === 'function') {
+        doc.exitFullscreen().catch(() => {});
+      } else if (typeof doc.webkitExitFullscreen === 'function') {
+        doc.webkitExitFullscreen();
+      }
+      return;
+    }
     if (playerSession) {
       setPlayerSession(null);
       return;

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Loader2,
   Maximize,
+  Minimize,
   Pause,
   Play,
   RotateCcw,
@@ -20,6 +21,15 @@ import type { EpisodeEntry, PlayResolveResponse } from '../types.ts';
 interface AppleVideoElement extends HTMLVideoElement {
   webkitShowPlaybackTargetPicker?: () => void;
   webkitEnterFullscreen?: () => void;
+}
+
+interface WebkitElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+}
+
+interface WebkitDocument extends Document {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
 }
 
 interface VideoPlayerModalProps {
@@ -51,10 +61,12 @@ export function VideoPlayerModal({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [airplaySupported, setAirplaySupported] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const playBtnRef = useRef<HTMLButtonElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const lastProgressSyncRef = useRef(0);
   const appliedInitialSeekRef = useRef(false);
@@ -190,18 +202,56 @@ export function VideoPlayerModal({
 
   const toggleFullscreen = useCallback(() => {
     const video = videoRef.current as AppleVideoElement | null;
-    const target = containerRef.current || video;
+    const target = (containerRef.current || video) as WebkitElement | null;
+    const doc = document as WebkitDocument;
     if (!target) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else if (typeof target.requestFullscreen === 'function') {
+
+    const activeFs = doc.fullscreenElement || doc.webkitFullscreenElement;
+    if (activeFs) {
+      if (typeof doc.exitFullscreen === 'function') {
+        doc.exitFullscreen().catch(() => {});
+      } else if (typeof doc.webkitExitFullscreen === 'function') {
+        doc.webkitExitFullscreen();
+      }
+      return;
+    }
+
+    if (typeof target.requestFullscreen === 'function') {
       target.requestFullscreen().catch(() => {
-        video?.webkitEnterFullscreen?.();
+        if (typeof target.webkitRequestFullscreen === 'function') {
+          target.webkitRequestFullscreen();
+        } else {
+          video?.webkitEnterFullscreen?.();
+        }
       });
+    } else if (typeof target.webkitRequestFullscreen === 'function') {
+      target.webkitRequestFullscreen();
     } else {
       video?.webkitEnterFullscreen?.();
     }
   }, []);
+
+  useEffect(() => {
+    const doc = document as WebkitDocument;
+    const syncFs = () => {
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
+
+  // Move TV focus to Play/Pause once stream resolves so D-pad Left/Right controls transport bar immediately
+  useEffect(() => {
+    if (!loading && !error && streamData) {
+      requestAnimationFrame(() => {
+        playBtnRef.current?.focus({ preventScroll: true });
+      });
+    }
+  }, [loading, error, streamData]);
 
   const openAirPlayPicker = useCallback(() => {
     const video = videoRef.current as AppleVideoElement | null;
@@ -280,7 +330,7 @@ export function VideoPlayerModal({
       </header>
 
       {/* Main Video Stage */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
+      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
         {loading ? (
           <div className="flex flex-col items-center gap-4 p-8 text-center">
             <Loader2 className="h-10 w-10 animate-spin text-[#E50914]" aria-hidden="true" />
@@ -388,6 +438,7 @@ export function VideoPlayerModal({
                 <span className="tabular-nums">-15s</span>
               </button>
               <button
+                ref={playBtnRef}
                 type="button"
                 onClick={togglePlay}
                 className="tv-focusable inline-flex items-center gap-2 rounded-lg bg-[#E50914] px-4 py-2 text-xs font-semibold text-white hover:bg-[#F42432]"
@@ -431,11 +482,15 @@ export function VideoPlayerModal({
           <button
             type="button"
             onClick={toggleFullscreen}
-            aria-label="Toggle fullscreen"
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Toggle fullscreen'}
             className="tv-focusable inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#13151E] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-white/30 hover:text-white"
           >
-            <Maximize className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Fullscreen</span>
+            {isFullscreen ? (
+              <Minimize className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Maximize className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
           </button>
 
           {airplaySupported && !streamData?.embedUrl && (
