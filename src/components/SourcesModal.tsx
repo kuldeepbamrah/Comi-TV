@@ -16,6 +16,8 @@ import type {
   DiagnosticsLogResponse,
   HealthReportResponse,
   MediaItem,
+  ScraperJobStatus,
+  ScraperStatusResponse,
   SourceHealth,
 } from '../types.ts';
 
@@ -50,6 +52,41 @@ export function SourcesModal({
   const [loadingLog, setLoadingLog] = useState(false);
   const [logFeedback, setLogFeedback] = useState<string | null>(null);
 
+  const [scraperStatus, setScraperStatus] = useState<ScraperStatusResponse | null>(null);
+  const [runningJobId, setRunningJobId] = useState<string | null>(null);
+
+  const fetchScraperStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/scraper/status');
+      if (res.ok) {
+        const data = (await res.json()) as ScraperStatusResponse;
+        setScraperStatus(data);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  const handleRunScraperJob = async (jobId: ScraperJobStatus['id']) => {
+    setRunningJobId(jobId);
+    try {
+      const res = await fetch('/api/scraper/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { status?: ScraperStatusResponse };
+        if (data.status) setScraperStatus(data.status);
+        onRefresh();
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setRunningJobId(null);
+    }
+  };
+
   const fetchDiagnosticsLog = useCallback(async () => {
     setLoadingLog(true);
     try {
@@ -67,7 +104,8 @@ export function SourcesModal({
 
   useEffect(() => {
     fetchDiagnosticsLog();
-  }, [fetchDiagnosticsLog]);
+    fetchScraperStatus();
+  }, [fetchDiagnosticsLog, fetchScraperStatus]);
 
   const handleRunHealthCheck = async () => {
     setRunningHealth(true);
@@ -248,6 +286,58 @@ export function SourcesModal({
               })}
             </div>
           </div>
+
+          {scraperStatus && (
+            <div className="space-y-3 border-t border-white/10 pt-5">
+              <div>
+                <h3 className="font-display text-sm font-semibold text-zinc-200">
+                  Polite Scraper Jobs &amp; Anti-Detection
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {scraperStatus.rateLimitInfo}
+                </p>
+              </div>
+              <div className="space-y-2">
+                {scraperStatus.jobs.map((job) => {
+                  const isRunning = runningJobId === job.id || job.status === 'running';
+                  const badgeColor =
+                    job.status === 'ok'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                      : job.status === 'cooldown' || job.status === 'degraded'
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                        : 'bg-white/10 text-zinc-300 border-white/15';
+                  return (
+                    <div
+                      key={job.id}
+                      className="flex flex-col gap-2 rounded-xl border border-white/10 bg-[#171A25] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-white">{job.label}</span>
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${badgeColor}`}>
+                            {job.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400">
+                          {job.cadenceLabel} · {job.lastMessage}
+                          {job.durationMs !== null ? ` (${job.durationMs}ms)` : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isRunning}
+                        onClick={() => handleRunScraperJob(job.id)}
+                        className="tv-focusable inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/15 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${isRunning ? 'animate-spin' : ''}`} aria-hidden="true" />
+                        <span>{isRunning ? 'Running...' : 'Run Now'}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-4 border-t border-white/10 pt-5">
             <div className="flex flex-wrap items-start justify-between gap-3">

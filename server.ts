@@ -1,7 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startCatalogAutoRefresh } from './server/catalogService.ts';
+import { startPoliteScraperScheduler } from './server/scraperManager.ts';
 import { PORT } from './server/config.ts';
 import { mediaRouter } from './server/routes/media.ts';
 import { systemRouter } from './server/routes/system.ts';
@@ -76,7 +76,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`CoMi TV server listening on http://0.0.0.0:${PORT}`);
-    startCatalogAutoRefresh();
+    startPoliteScraperScheduler();
   });
 }
 

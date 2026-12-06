@@ -19,6 +19,7 @@ import { stripAdsAndTrackers } from '../parsers/common.ts';
 import { parseMovieApnePage } from '../parsers/movieapne.ts';
 import { parseWatchApneWebSeries } from '../parsers/watchapne.ts';
 import { resolveMirrorChain } from '../playResolver.ts';
+import { getScraperStatus, runScraperJob } from '../scraperManager.ts';
 import { sanitizeHref } from '../security.ts';
 
 export const systemRouter = Router();
@@ -428,4 +429,19 @@ systemRouter.post('/import-webseries-html', (req: Request, res: Response) => {
     blockedAdsCount: parsed.blockedAdsCount,
     webSeries: parsed.webSeries,
   });
+});
+
+systemRouter.get('/scraper/status', (_req: Request, res: Response) => {
+  res.json(getScraperStatus());
+});
+
+systemRouter.post('/scraper/run', async (req: Request, res: Response) => {
+  const jobId = typeof req.body?.jobId === 'string' ? req.body.jobId : 'fast_catalog';
+  const allowed = new Set(['fast_catalog', 'channels_directory', 'webseries_directory', 'poster_warmer']);
+  if (!allowed.has(jobId)) {
+    res.status(400).json({ error: 'Invalid scraper jobId' });
+    return;
+  }
+  const job = await runScraperJob(jobId as 'fast_catalog' | 'channels_directory' | 'webseries_directory' | 'poster_warmer');
+  res.json({ job, status: getScraperStatus() });
 });

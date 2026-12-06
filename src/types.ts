@@ -134,3 +134,22 @@ export interface DiagnosticsLogResponse {
   rawText: string;
 }
 
+export interface ScraperJobStatus {
+  id: 'fast_catalog' | 'channels_directory' | 'webseries_directory' | 'poster_warmer';
+  label: string;
+  cadenceLabel: string;
+  status: 'idle' | 'running' | 'ok' | 'degraded' | 'cooldown';
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  durationMs: number | null;
+  itemsProcessed: number;
+  consecutiveFailures: number;
+  cooldownUntil: string | null;
+  lastMessage: string;
+}
+
+export interface ScraperStatusResponse {
+  jobs: ScraperJobStatus[];
+  rateLimitInfo: string;
+}
+
