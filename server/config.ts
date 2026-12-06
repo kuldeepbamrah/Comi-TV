@@ -39,3 +39,23 @@ export const ALLOWED_IMAGE_HOSTS = new Set([
 
 export const CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function parseOptionalProxyUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw.trim());
+    if (!['http:', 'https:', 'socks5:', 'socks5h:'].includes(u.protocol)) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+export const UPSTREAM_PROXY_URL = parseOptionalProxyUrl(process.env.UPSTREAM_PROXY_URL);
+export const API_AUTH_TOKEN = (process.env.API_AUTH_TOKEN || '').trim();
+export const ALLOWED_CORS_ORIGINS = new Set(
+  (process.env.ALLOWED_CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);

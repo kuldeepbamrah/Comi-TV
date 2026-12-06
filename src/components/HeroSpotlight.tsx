@@ -1,4 +1,5 @@
 import { Bookmark, Check, Play, Sparkles } from 'lucide-react';
+import { resolveMediaUrl } from '../lib/api.ts';
 import type { MediaItem } from '../types.ts';
 
 interface HeroSpotlightProps {
@@ -27,7 +28,7 @@ export function HeroSpotlight({
     >
       {item.image && (
         <img
-          src={item.image}
+          src={resolveMediaUrl(item.image)}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
@@ -85,7 +86,7 @@ export function HeroSpotlight({
         {item.image && (
           <div className="hidden aspect-[3/4] w-40 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#13151E] shadow-2xl sm:block lg:w-44">
             <img
-              src={item.image}
+              src={resolveMediaUrl(item.image)}
               alt={item.title}
               referrerPolicy="no-referrer"
               className="h-full w-full object-contain"

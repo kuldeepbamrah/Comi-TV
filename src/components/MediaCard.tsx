@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Film, Play, Tv, X } from 'lucide-react';
+import { resolveMediaUrl } from '../lib/api.ts';
 import type { MediaItem } from '../types.ts';
 
 interface MediaCardProps {
@@ -87,7 +88,7 @@ export function MediaCard({
         )}
         {item.image && !imgFailed ? (
           <img
-            src={item.image}
+            src={resolveMediaUrl(item.image)}
             alt={item.title}
             loading="eager"
             decoding="async"

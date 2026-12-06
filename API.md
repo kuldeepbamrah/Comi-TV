@@ -31,8 +31,25 @@ Batch-resolves missing poster URLs for up to 24 allowlisted URLs at once.
 ### `GET /api/image?url=<EncodedImageUrl>`
 Proxies poster images from `ALLOWED_IMAGE_HOSTS` with upstream `Referer` headers and a 5 MB size cap.
 
+### `GET /api/ping`
+Fast liveness check (`{ "ok": true, "uptimeSec": 123 }`) with zero upstream requests—recommended for hosting platform health probes so containers never restart if upstream sites are slow.
+
 ### `GET /api/health`
 Runs synthetic end-to-end checks across catalog, details, and stream HEAD verification (`HealthReportResponse`).
+
+### `GET /api/stream-proxy?url=<EncodedHttpsStreamUrl>`
+SSRF-validated HLS manifest and segment proxy fallback (12 MB max chunk size, strict public HTTPS validation, manifest relative/key URI rewriting).
+
+### `GET /api/scraper/status` & `POST /api/scraper/run`
+Inspects polite scraper job statuses (`fast_catalog`, `channels_directory`, `webseries_directory`, `poster_warmer`) or triggers a single job (`{ "jobId": "..." }`).
+
+## Hosted Domain Configuration
+
+See `.env.example` for optional environment variables:
+- `UPSTREAM_PROXY_URL`: Route server-side `curl` requests through your own residential/home HTTP(S)/SOCKS5 proxy when hosting the backend on a datacenter IP.
+- `ALLOWED_CORS_ORIGINS`: Comma-separated origins allowed to access `/api/*` when hosting the frontend separately from the backend.
+- `API_AUTH_TOKEN`: Optional secret token (`X-API-Key` or `Authorization: Bearer`) to protect `/api/*` when exposing a home backend via tunnel/domain.
+- `VITE_API_BASE_URL`: Build-time frontend override to point a hosted UI at your home/tunnel backend.
 
 ### `GET /api/diagnostics/log` & `DELETE /api/diagnostics/log`
 Reads or clears `logs/scraper-diagnostics.log`.

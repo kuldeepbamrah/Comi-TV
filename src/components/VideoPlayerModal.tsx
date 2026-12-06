@@ -16,6 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { apiUrl, resolveMediaUrl } from '../lib/api.ts';
 import type { EpisodeEntry, PlayResolveResponse } from '../types.ts';
 
 interface AppleVideoElement extends HTMLVideoElement {
@@ -142,7 +143,7 @@ export function VideoPlayerModal({
 
     try {
       const res = await fetch(
-        `/api/play?url=${encodeURIComponent(url)}&mirror=${mirror}`
+        apiUrl(`/api/play?url=${encodeURIComponent(url)}&mirror=${mirror}`)
       );
       const data = await res.json();
       if (!res.ok) {
@@ -166,7 +167,7 @@ export function VideoPlayerModal({
   // Attach HLS or MP4 stream to <video>
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !streamData) return;
+    if (loading || !video || !streamData) return;
 
     if (hlsRef.current) {
       hlsRef.current.destroy();
@@ -176,7 +177,7 @@ export function VideoPlayerModal({
     const rawHlsUrl = !useMp4Fallback ? streamData.hlsUrl : null;
     const hlsUrl =
       rawHlsUrl && useStreamProxy
-        ? `/api/stream-proxy?url=${encodeURIComponent(rawHlsUrl)}`
+        ? apiUrl(`/api/stream-proxy?url=${encodeURIComponent(rawHlsUrl)}`)
         : rawHlsUrl;
     const mp4Url = streamData.mp4Url;
 
@@ -191,7 +192,7 @@ export function VideoPlayerModal({
         video.play().catch(() => {});
       } else if (Hls.isSupported()) {
         const hls = new Hls({
-          enableWorker: true,
+          enableWorker: false,
           lowLatencyMode: false,
         });
         hlsRef.current = hls;
@@ -234,7 +235,7 @@ export function VideoPlayerModal({
         hlsRef.current = null;
       }
     };
-  }, [streamData, useMp4Fallback, useStreamProxy]);
+  }, [loading, streamData, useMp4Fallback, useStreamProxy]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -544,7 +545,7 @@ export function VideoPlayerModal({
           <>
             <video
               ref={videoRef}
-              poster={streamData?.posterUrl || undefined}
+              poster={resolveMediaUrl(streamData?.posterUrl) || undefined}
               playsInline
               onClick={togglePlay}
               {...({ 'x-webkit-airplay': 'allow' } as Record<string, string>)}
