@@ -23,6 +23,7 @@ import {
 } from '../parsers/common.ts';
 import { parseMovieApnePage } from '../parsers/movieapne.ts';
 import { resolveMirrorChain, type ResolvedStream } from '../playResolver.ts';
+import { applyCachedPosters, hydratePosters, recordPoster } from '../posterHydrator.ts';
 import { isSafeAllowedUrl, sanitizeHref } from '../security.ts';
 
 export const mediaRouter = Router();
@@ -131,12 +132,23 @@ mediaRouter.get('/channel', async (req: Request, res: Response) => {
 
   const payload: ChannelDetailResponse = {
     channel: { slug, name: channelName, url: channelUrl },
-    currentShows,
-    archiveShows,
+    currentShows: applyCachedPosters(currentShows),
+    archiveShows: applyCachedPosters(archiveShows),
     blockedAdsCount,
   };
   apiCache.set(cacheKey, payload);
   res.json(payload);
+});
+
+// Batch poster hydrator for A-Z index & archive items missing thumbnails
+mediaRouter.post('/posters', async (req: Request, res: Response) => {
+  const urls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+  if (urls.length === 0) {
+    res.json({ posters: {} });
+    return;
+  }
+  const posters = await hydratePosters(urls);
+  res.json({ posters });
 });
 
 mediaRouter.get('/movies', async (req: Request, res: Response) => {
@@ -169,9 +181,20 @@ mediaRouter.get('/movies', async (req: Request, res: Response) => {
   }
 
   const parsed = parseMovieApnePage(result.html, { includeIndex: lang === 'all' });
-  const payload = { movies: parsed.movies, blockedAdsCount: parsed.blockedAdsCount };
+  const payload = { movies: applyCachedPosters(parsed.movies), blockedAdsCount: parsed.blockedAdsCount };
   apiCache.set(cacheKey, payload);
   res.json(payload);
+});
+
+// Batch poster hydrator for A-Z index & archive items missing thumbnails
+mediaRouter.post('/posters', async (req: Request, res: Response) => {
+  const urls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+  if (urls.length === 0) {
+    res.json({ posters: {} });
+    return;
+  }
+  const posters = await hydratePosters(urls);
+  res.json({ posters });
 });
 
 mediaRouter.get('/details', async (req: Request, res: Response) => {
@@ -329,10 +352,15 @@ mediaRouter.get('/details', async (req: Request, res: Response) => {
       ? 'web-series'
       : 'serial';
 
+  const proxiedImg = toProxiedImage(rawImg);
+  if (proxiedImg) {
+    recordPoster(safeUrl.toString(), proxiedImg);
+  }
+
   const payload: MediaDetailResponse = {
     title,
     url: safeUrl.toString(),
-    image: toProxiedImage(rawImg),
+    image: proxiedImg,
     kind,
     synopsis,
     episodeCount: episodes.length > 0 ? `${episodes.length} Listed Episodes` : undefined,
@@ -343,6 +371,17 @@ mediaRouter.get('/details', async (req: Request, res: Response) => {
 
   apiCache.set(cacheKey, payload);
   res.json(payload);
+});
+
+// Batch poster hydrator for A-Z index & archive items missing thumbnails
+mediaRouter.post('/posters', async (req: Request, res: Response) => {
+  const urls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+  if (urls.length === 0) {
+    res.json({ posters: {} });
+    return;
+  }
+  const posters = await hydratePosters(urls);
+  res.json({ posters });
 });
 
 mediaRouter.get('/play', async (req: Request, res: Response) => {
@@ -508,4 +547,15 @@ mediaRouter.get('/play', async (req: Request, res: Response) => {
 
   apiCache.set(cacheKey, payload);
   res.json(payload);
+});
+
+// Batch poster hydrator for A-Z index & archive items missing thumbnails
+mediaRouter.post('/posters', async (req: Request, res: Response) => {
+  const urls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+  if (urls.length === 0) {
+    res.json({ posters: {} });
+    return;
+  }
+  const posters = await hydratePosters(urls);
+  res.json({ posters });
 });

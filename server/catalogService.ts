@@ -24,6 +24,7 @@ import { makeStableId, stripAdsAndTrackers } from './parsers/common.ts';
 import { parseMovieApnePage } from './parsers/movieapne.ts';
 import { parseWatchApneWebSeries } from './parsers/watchapne.ts';
 import { sanitizeHref } from './security.ts';
+import { applyCachedPosters } from './posterHydrator.ts';
 
 let refreshInFlight: Promise<CatalogResponse> | null = null;
 let autoRefreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -313,10 +314,10 @@ async function scrapeCatalog(): Promise<CatalogResponse> {
     trendingMovies: resolvedTrendingMovies,
     trendingWebSeries,
     channels,
-    shows,
-    latestEpisodes,
-    movies,
-    webSeries,
+    shows: applyCachedPosters(shows),
+    latestEpisodes: applyCachedPosters(latestEpisodes),
+    movies: applyCachedPosters(movies),
+    webSeries: applyCachedPosters(webSeries),
     sources,
     totalBlockedAds,
   };

@@ -8,6 +8,7 @@ import {
   LOG_DIR,
   LOG_FILE,
   MAX_LOG_BYTES,
+  POSTER_CACHE_FILE,
 } from './config.ts';
 
 export function collectHtmlDiagnostics(html: string): {
@@ -179,6 +180,31 @@ export function saveCatalogSnapshot(catalog: CatalogResponse): void {
       fs.mkdirSync(LOG_DIR, { recursive: true });
     }
     fs.writeFileSync(CATALOG_SNAPSHOT_FILE, JSON.stringify(catalog), 'utf8');
+  } catch {
+    // Non-fatal persistence failure
+  }
+}
+
+export function loadPosterCache(): Record<string, string> {
+  try {
+    if (!POSTER_CACHE_FILE.startsWith(LOG_DIR + path.sep) || !fs.existsSync(POSTER_CACHE_FILE)) {
+      return {};
+    }
+    const raw = fs.readFileSync(POSTER_CACHE_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function savePosterCache(map: Record<string, string>): void {
+  try {
+    if (!POSTER_CACHE_FILE.startsWith(LOG_DIR + path.sep)) return;
+    if (!fs.existsSync(LOG_DIR)) {
+      fs.mkdirSync(LOG_DIR, { recursive: true });
+    }
+    fs.writeFileSync(POSTER_CACHE_FILE, JSON.stringify(map), 'utf8');
   } catch {
     // Non-fatal persistence failure
   }
