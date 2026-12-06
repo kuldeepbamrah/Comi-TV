@@ -1321,6 +1321,16 @@ export default function App() {
             onSelectEpisode={(idx) => {
               const ep = playerSession.episodes?.[idx];
               if (!ep) return;
+              recordPlay({
+                id: ep.id,
+                title: ep.title,
+                url: ep.url,
+                image: ep.image || selectedItem?.image || '',
+                kind: 'episode',
+                channel: selectedItem?.channel,
+                channelSlug: selectedItem?.channelSlug,
+                sourceDomain: selectedItem?.sourceDomain || 'apnetv.xyz',
+              });
               setPlayerSession({
                 targetUrl: ep.url,
                 targetTitle: ep.title,
