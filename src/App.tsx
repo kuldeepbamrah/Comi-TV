@@ -114,6 +114,8 @@ export default function App() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const lastSyncRef = useRef<number>(Date.now());
+  const hydratedUrlsRef = useRef<Set<string>>(new Set());
+  const inFlightPosterUrlsRef = useRef<Set<string>>(new Set());
 
   const fetchCatalog = useCallback(async (forceRefresh = false, silent = false) => {
     if (!silent) {
@@ -384,6 +386,102 @@ export default function App() {
     if (!normalizedQuery) return base;
     return base.filter((w) => w.title.toLowerCase().includes(normalizedQuery));
   }, [catalog?.webSeries, wsViewMode, wsLetter, normalizedQuery]);
+
+  // Automatically hydrate missing poster thumbnails for currently visible cards
+  useEffect(() => {
+    let visibleItems: MediaItem[] = [];
+    if (normalizedQuery && activeTab === 'home') {
+      visibleItems = searchResults.slice(0, visibleLimit);
+    } else if (activeTab === 'home' && catalog) {
+      visibleItems = [...catalog.latestEpisodes.slice(0, 24)];
+    } else if (activeTab === 'serials') {
+      visibleItems = filteredSerials.slice(0, visibleLimit);
+    } else if (activeTab === 'movies') {
+      visibleItems = filteredMovies.slice(0, visibleLimit);
+    } else if (activeTab === 'web-series') {
+      visibleItems = filteredWebSeries.slice(0, visibleLimit);
+    } else if (activeTab === 'channels' && channelDetail) {
+      visibleItems = [...channelDetail.currentShows, ...channelDetail.archiveShows].slice(0, visibleLimit);
+    }
+
+    const missingUrls = visibleItems
+      .filter(
+        (item) =>
+          !item.image &&
+          !hydratedUrlsRef.current.has(item.url) &&
+          !inFlightPosterUrlsRef.current.has(item.url)
+      )
+      .map((item) => item.url);
+
+    if (missingUrls.length === 0) return;
+
+    const BATCH_SIZE = 24;
+    const chunks: string[][] = [];
+    for (let i = 0; i < missingUrls.length; i += BATCH_SIZE) {
+      chunks.push(missingUrls.slice(i, i + BATCH_SIZE));
+    }
+
+    missingUrls.forEach((u) => inFlightPosterUrlsRef.current.add(u));
+
+    const patchList = (list: MediaItem[], posters: Record<string, string>) =>
+      list.map((item) =>
+        !item.image && posters[item.url] ? { ...item, image: posters[item.url] } : item
+      );
+
+    for (const chunk of chunks) {
+      fetch('/api/posters', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls: chunk }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { posters?: Record<string, string> } | null) => {
+          if (!data?.posters) return;
+          const posters = data.posters;
+          for (const url of chunk) {
+            if (posters[url]) hydratedUrlsRef.current.add(url);
+          }
+          if (Object.keys(posters).length === 0) return;
+
+          setCatalog((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  shows: patchList(prev.shows, posters),
+                  movies: patchList(prev.movies, posters),
+                  webSeries: patchList(prev.webSeries, posters),
+                  latestEpisodes: patchList(prev.latestEpisodes, posters),
+                  trendingWebSeries: patchList(prev.trendingWebSeries, posters),
+                }
+              : prev
+          );
+          setMoviesList((prev) => patchList(prev, posters));
+          setChannelDetail((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  currentShows: patchList(prev.currentShows, posters),
+                  archiveShows: patchList(prev.archiveShows, posters),
+                }
+              : prev
+          );
+        })
+        .catch(() => {})
+        .finally(() => {
+          chunk.forEach((u) => inFlightPosterUrlsRef.current.delete(u));
+        });
+    }
+  }, [
+    activeTab,
+    normalizedQuery,
+    visibleLimit,
+    catalog,
+    searchResults,
+    filteredSerials,
+    filteredMovies,
+    filteredWebSeries,
+    channelDetail,
+  ]);
 
   const watchApneStatus = catalog?.sources.find((s) => s.id === 'watchapne');
 
