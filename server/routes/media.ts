@@ -724,33 +724,28 @@ mediaRouter.get('/play', async (req: Request, res: Response) => {
   if (primaryAttempt.hlsUrl || primaryAttempt.mp4Url) {
     resolvedStream = primaryAttempt;
   } else {
-    // Prefer direct HLS/MP4 from fallback mirrors over an iframe embed
+    // Try fallback mirrors sequentially (respecting per-domain spacing) and stop as soon as a direct stream is found
     const fallbackMirrors = rawMirrors.filter((m) => m.index !== primaryIdx);
-    if (fallbackMirrors.length > 0) {
-      const results = await Promise.all(
-        fallbackMirrors.map(async (mirror) => {
-          const attempt = await resolveMirrorChain(mirror.href, mirror.id, baseOrigin);
-          return { idx: mirror.index, attempt };
-        })
-      );
-      for (const r of results) {
-        blockedAdsCount += r.attempt.blockedAdsCount;
+    let firstEmbed: { idx: number; attempt: ResolvedStream } | null = primaryAttempt.embedUrl
+      ? { idx: primaryIdx, attempt: primaryAttempt }
+      : null;
+
+    for (const mirror of fallbackMirrors) {
+      const attempt = await resolveMirrorChain(mirror.href, mirror.id, baseOrigin);
+      blockedAdsCount += attempt.blockedAdsCount;
+      if (attempt.hlsUrl || attempt.mp4Url) {
+        resolvedStream = attempt;
+        activeMirrorIndex = mirror.index;
+        break;
       }
-      const directMatch = results.find((r) => r.attempt.hlsUrl || r.attempt.mp4Url);
-      if (directMatch) {
-        resolvedStream = directMatch.attempt;
-        activeMirrorIndex = directMatch.idx;
-      } else if (primaryAttempt.embedUrl) {
-        resolvedStream = primaryAttempt;
-      } else {
-        const embedMatch = results.find((r) => r.attempt.embedUrl);
-        if (embedMatch) {
-          resolvedStream = embedMatch.attempt;
-          activeMirrorIndex = embedMatch.idx;
-        }
+      if (!firstEmbed && attempt.embedUrl) {
+        firstEmbed = { idx: mirror.index, attempt };
       }
-    } else if (primaryAttempt.embedUrl) {
-      resolvedStream = primaryAttempt;
+    }
+
+    if (!resolvedStream.hlsUrl && !resolvedStream.mp4Url && firstEmbed) {
+      resolvedStream = firstEmbed.attempt;
+      activeMirrorIndex = firstEmbed.idx;
     }
   }
 

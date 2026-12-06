@@ -110,6 +110,16 @@ export async function curlRequest(
     if (refCheck) safeRefererUrl = refCheck.url;
   }
 
+  const cooldownUntil = getDomainCooldownUntil(validated.url.hostname);
+  if (cooldownUntil) {
+    return {
+      ok: false,
+      statusCode: 429,
+      html: '',
+      error: `Domain cooldown active until ${new Date(cooldownUntil).toLocaleTimeString()}`,
+    };
+  }
+
   await scheduleDomainSlot(validated.url.hostname);
 
   try {
@@ -139,9 +149,11 @@ export async function curlRequest(
     }
     const check = detectCfOrError(res.status, html);
     if (check.ok) {
+      recordDomainOutcome(validated.url.hostname, res.status);
       return { ok: true, statusCode: res.status, html };
     }
     if (res.status !== 403 && !html.includes('Just a moment')) {
+      recordDomainOutcome(validated.url.hostname, res.status || 403);
       return { ok: false, statusCode: res.status || 403, html, error: `HTTP ${res.status}` };
     }
   } catch {
@@ -191,6 +203,7 @@ export async function curlRequest(
     const codeStr = stdout.slice(markerIndex + '\n__HTTP_CODE__:'.length).trim();
     const statusCode = Number.parseInt(codeStr, 10) || 0;
     const check = detectCfOrError(statusCode, html);
+    recordDomainOutcome(validated.url.hostname, statusCode || 403);
     if (!check.ok) {
       return { ok: false, statusCode: statusCode || 403, html, error: `HTTP ${statusCode}` };
     }
