@@ -721,27 +721,36 @@ mediaRouter.get('/play', async (req: Request, res: Response) => {
   const primaryAttempt = await resolveMirrorChain(primaryMirror.href, primaryMirror.id, baseOrigin);
   blockedAdsCount += primaryAttempt.blockedAdsCount;
 
-  if (primaryAttempt.hlsUrl || primaryAttempt.mp4Url || primaryAttempt.embedUrl) {
+  if (primaryAttempt.hlsUrl || primaryAttempt.mp4Url) {
     resolvedStream = primaryAttempt;
   } else {
-    // Race remaining mirrors in parallel to minimize fallback latency
+    // Prefer direct HLS/MP4 from fallback mirrors over an iframe embed
     const fallbackMirrors = rawMirrors.filter((m) => m.index !== primaryIdx);
     if (fallbackMirrors.length > 0) {
-      const winner = await Promise.any(
+      const results = await Promise.all(
         fallbackMirrors.map(async (mirror) => {
           const attempt = await resolveMirrorChain(mirror.href, mirror.id, baseOrigin);
-          if (!attempt.hlsUrl && !attempt.mp4Url && !attempt.embedUrl) {
-            throw new Error('Mirror unresolved');
-          }
           return { idx: mirror.index, attempt };
         })
-      ).catch(() => null);
-
-      if (winner) {
-        resolvedStream = winner.attempt;
-        activeMirrorIndex = winner.idx;
-        blockedAdsCount += winner.attempt.blockedAdsCount;
+      );
+      for (const r of results) {
+        blockedAdsCount += r.attempt.blockedAdsCount;
       }
+      const directMatch = results.find((r) => r.attempt.hlsUrl || r.attempt.mp4Url);
+      if (directMatch) {
+        resolvedStream = directMatch.attempt;
+        activeMirrorIndex = directMatch.idx;
+      } else if (primaryAttempt.embedUrl) {
+        resolvedStream = primaryAttempt;
+      } else {
+        const embedMatch = results.find((r) => r.attempt.embedUrl);
+        if (embedMatch) {
+          resolvedStream = embedMatch.attempt;
+          activeMirrorIndex = embedMatch.idx;
+        }
+      }
+    } else if (primaryAttempt.embedUrl) {
+      resolvedStream = primaryAttempt;
     }
   }
 

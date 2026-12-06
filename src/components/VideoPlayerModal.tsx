@@ -63,6 +63,8 @@ export function VideoPlayerModal({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [hudText, setHudText] = useState<string | null>(null);
   const [airplaySupported, setAirplaySupported] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -72,6 +74,24 @@ export function VideoPlayerModal({
   const hlsRef = useRef<Hls | null>(null);
   const lastProgressSyncRef = useRef(0);
   const appliedInitialSeekRef = useRef(false);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showHud = useCallback((label: string) => {
+    setHudText(label);
+    if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+    hudTimerRef.current = setTimeout(() => setHudText(null), 900);
+  }, []);
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    if (isFullscreen && isPlaying) {
+      hideTimerRef.current = setTimeout(() => {
+        setControlsVisible(false);
+      }, 3500);
+    }
+  }, [isFullscreen, isPlaying]);
 
   // Reset mirror index when target episode/movie changes
   useEffect(() => {
@@ -254,11 +274,28 @@ export function VideoPlayerModal({
     };
   }, []);
 
-  // Move TV focus to Play/Pause once stream resolves so D-pad Left/Right controls transport bar immediately
+  // Auto-hide controls in fullscreen after 3.5s of inactivity while playing
+  useEffect(() => {
+    if (!isFullscreen || !isPlaying) {
+      setControlsVisible(true);
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      return;
+    }
+    revealControls();
+    return () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    };
+  }, [isFullscreen, isPlaying, revealControls]);
+
+  // Auto-focus video stage (or Play button) once stream resolves so D-pad Left/Right seeks and OK plays/pauses
   useEffect(() => {
     if (!loading && !error && streamData) {
       requestAnimationFrame(() => {
-        playBtnRef.current?.focus({ preventScroll: true });
+        if (!streamData.embedUrl && stageRef.current) {
+          stageRef.current.focus({ preventScroll: true });
+        } else {
+          playBtnRef.current?.focus({ preventScroll: true });
+        }
       });
     }
   }, [loading, error, streamData]);
@@ -268,16 +305,48 @@ export function VideoPlayerModal({
     video?.webkitShowPlaybackTargetPicker?.();
   }, []);
 
-  // Media-specific keyboard shortcuts (Space/K = Play/Pause, M = Mute, F = Fullscreen)
+  // Media-specific keyboard & TV D-pad shortcuts while watching
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      revealControls();
       const target = e.target as HTMLElement | null;
+      const isStageFocused =
+        target === stageRef.current ||
+        target === videoRef.current ||
+        (isFullscreen && !controlsVisible);
+
+      if (isStageFocused && !streamData?.embedUrl && !loading && !error) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          seekBy(-15);
+          showHud('-15s');
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopPropagation();
+          seekBy(15);
+          showHud('+15s');
+          return;
+        }
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          togglePlay();
+          showHud(videoRef.current?.paused ? 'Playing' : 'Paused');
+          return;
+        }
+      }
+
       if (e.key === ' ' && target?.tagName !== 'BUTTON') {
         e.preventDefault();
         togglePlay();
+        showHud(videoRef.current?.paused ? 'Playing' : 'Paused');
       } else if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
         togglePlay();
+        showHud(videoRef.current?.paused ? 'Playing' : 'Paused');
       } else if (e.key.toLowerCase() === 'm') {
         e.preventDefault();
         toggleMute();
@@ -286,9 +355,21 @@ export function VideoPlayerModal({
         toggleFullscreen();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [togglePlay, toggleMute, toggleFullscreen]);
+    window.addEventListener('keydown', onKey, { capture: true });
+    return () => window.removeEventListener('keydown', onKey, { capture: true });
+  }, [
+    togglePlay,
+    toggleMute,
+    toggleFullscreen,
+    seekBy,
+    revealControls,
+    showHud,
+    isFullscreen,
+    controlsVisible,
+    streamData?.embedUrl,
+    loading,
+    error,
+  ]);
 
   const hasPrevEpisode =
     episodes.length > 0 &&
@@ -312,10 +393,18 @@ export function VideoPlayerModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Playing ${streamData?.title || targetTitle}`}
-      className="fixed inset-0 z-50 flex flex-col bg-[#050608] text-zinc-100"
+      onMouseMove={revealControls}
+      onPointerDown={revealControls}
+      className={`fixed inset-0 z-50 flex flex-col bg-[#050608] text-zinc-100 ${
+        isFullscreen && !controlsVisible ? 'cursor-none' : ''
+      }`}
     >
       {/* Top Player Bar */}
-      <header className="flex items-center justify-between gap-4 border-b border-white/10 bg-[#090A0F]/95 px-5 py-3.5 sm:px-8">
+      <header
+        className={`flex items-center justify-between gap-4 border-b border-white/10 bg-[#090A0F]/95 px-5 py-3.5 transition-opacity duration-200 sm:px-8 ${
+          isFullscreen && !controlsVisible ? 'pointer-events-none opacity-0' : 'opacity-100'
+        }`}
+      >
         <div className="flex min-w-0 items-center gap-4">
           <button
             type="button"
@@ -342,8 +431,17 @@ export function VideoPlayerModal({
       {/* Main Video Stage */}
       <div
         ref={stageRef}
-        className="tv-video-stage relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
+        tabIndex={!streamData?.embedUrl && !loading && !error ? 0 : undefined}
+        aria-label="Video player stage — Left/Right to seek 15 seconds, Enter to play or pause, Down for controls"
+        className={`tv-video-stage relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black focus:outline-none ${
+          !streamData?.embedUrl && !loading && !error ? 'tv-focusable' : ''
+        }`}
       >
+        {hudText && (
+          <div className="pointer-events-none absolute z-30 rounded-xl border border-white/20 bg-black/80 px-5 py-2.5 font-display text-lg font-bold text-white shadow-2xl backdrop-blur-sm">
+            {hudText}
+          </div>
+        )}
         {loading ? (
           <div className="flex flex-col items-center gap-4 p-8 text-center">
             <Loader2 className="h-10 w-10 animate-spin text-[#E50914]" aria-hidden="true" />
@@ -436,7 +534,11 @@ export function VideoPlayerModal({
       </div>
 
       {/* TV Remote Playback Controls & Server Switcher Footer */}
-      <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 bg-[#090A0F]/95 px-5 py-3.5 sm:px-8">
+      <footer
+        className={`flex flex-wrap items-center justify-between gap-4 border-t border-white/10 bg-[#090A0F]/95 px-5 py-3.5 transition-opacity duration-200 sm:px-8 ${
+          isFullscreen && !controlsVisible ? 'pointer-events-none opacity-0' : 'opacity-100'
+        }`}
+      >
         {/* Playback Transport Controls */}
         <div className="flex flex-wrap items-center gap-2">
           {!streamData?.embedUrl && (
