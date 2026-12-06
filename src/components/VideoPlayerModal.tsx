@@ -92,6 +92,20 @@ export function VideoPlayerModal({
   const appliedInitialSeekRef = useRef(false);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isScrubbingRef = useRef(false);
+
+  const scrubToClientX = useCallback(
+    (clientX: number, barEl: HTMLElement) => {
+      const video = videoRef.current;
+      if (!video || !Number.isFinite(duration) || duration <= 0) return;
+      const rect = barEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      video.currentTime = ratio * duration;
+      setCurrentTime(video.currentTime);
+    },
+    [duration]
+  );
 
   const showHud = useCallback((label: string) => {
     setHudText(label);
@@ -291,16 +305,24 @@ export function VideoPlayerModal({
 
   useEffect(() => {
     const doc = document as WebkitDocument;
+    const video = videoRef.current;
     const syncFs = () => {
       setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
     };
+    const onWebkitBegin = () => setIsFullscreen(true);
+    const onWebkitEnd = () => setIsFullscreen(false);
+
     document.addEventListener('fullscreenchange', syncFs);
     document.addEventListener('webkitfullscreenchange', syncFs);
+    video?.addEventListener('webkitbeginfullscreen', onWebkitBegin);
+    video?.addEventListener('webkitendfullscreen', onWebkitEnd);
     return () => {
       document.removeEventListener('fullscreenchange', syncFs);
       document.removeEventListener('webkitfullscreenchange', syncFs);
+      video?.removeEventListener('webkitbeginfullscreen', onWebkitBegin);
+      video?.removeEventListener('webkitendfullscreen', onWebkitEnd);
     };
-  }, []);
+  }, [streamData]);
 
   // Auto-hide controls in fullscreen after 3.5s of inactivity while playing
   useEffect(() => {
@@ -609,15 +631,24 @@ export function VideoPlayerModal({
               aria-valuemin={0}
               aria-valuemax={Math.floor(duration)}
               aria-valuenow={Math.floor(currentTime)}
-              onClick={(e) => {
-                const video = videoRef.current;
-                if (!video || !Number.isFinite(duration) || duration <= 0) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                video.currentTime = ratio * duration;
-                setCurrentTime(video.currentTime);
+              onPointerDown={(e) => {
+                isScrubbingRef.current = true;
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                scrubToClientX(e.clientX, e.currentTarget);
               }}
-              className="tv-focusable group relative flex h-5 flex-1 cursor-pointer items-center rounded-full px-1"
+              onPointerMove={(e) => {
+                if (!isScrubbingRef.current) return;
+                scrubToClientX(e.clientX, e.currentTarget);
+              }}
+              onPointerUp={(e) => {
+                if (!isScrubbingRef.current) return;
+                isScrubbingRef.current = false;
+                e.currentTarget.releasePointerCapture?.(e.pointerId);
+              }}
+              onPointerCancel={() => {
+                isScrubbingRef.current = false;
+              }}
+              className="tv-focusable group relative flex h-6 flex-1 cursor-pointer touch-none items-center rounded-full px-1"
             >
               <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/15 group-hover:h-2">
                 <div
