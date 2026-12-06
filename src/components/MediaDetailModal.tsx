@@ -139,7 +139,7 @@ export function MediaDetailModal({ item, onPlay, onClose }: MediaDetailModalProp
                   src={displayImage}
                   alt={displayTitle}
                   referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full bg-[#13151E] object-contain"
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center">

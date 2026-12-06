@@ -33,14 +33,14 @@ function clearTvFocusMarker(): void {
   });
 }
 
-function applyTvFocus(el: HTMLElement): void {
+function applyTvFocus(el: HTMLElement, instant = false): void {
   clearTvFocusMarker();
   el.setAttribute('data-tv-focused', 'true');
   el.focus({ preventScroll: true });
 
   const inHorizontalCarousel = Boolean(el.closest('[data-tv-carousel="true"]'));
   el.scrollIntoView({
-    behavior: 'smooth',
+    behavior: instant ? 'auto' : 'smooth',
     block: 'nearest',
     inline: inHorizontalCarousel ? 'center' : 'nearest',
   });
@@ -191,7 +191,11 @@ function resolveCurrentFocused(candidates: HTMLElement[]): HTMLElement | null {
   return null;
 }
 
-export function moveSpatialFocus(dir: Direction, scopeSelector?: string): boolean {
+export function moveSpatialFocus(
+  dir: Direction,
+  scopeSelector?: string,
+  instant = false
+): boolean {
   const container: HTMLElement =
     (scopeSelector ? document.querySelector<HTMLElement>(scopeSelector) : null) ||
     document.body;
@@ -205,17 +209,17 @@ export function moveSpatialFocus(dir: Direction, scopeSelector?: string): boolea
       candidates.find((el) => !el.classList.contains('tv-nav-item')) ||
       candidates[0];
     const initialTarget = dir === 'up' ? candidates[0] : firstContentCard;
-    applyTvFocus(initialTarget);
+    applyTvFocus(initialTarget, instant);
     return true;
   }
 
   const next = findNextInDirection(current, candidates, dir);
   if (next) {
-    applyTvFocus(next);
+    applyTvFocus(next, instant);
     return true;
   }
 
-  applyTvFocus(current);
+  applyTvFocus(current, instant);
   return false;
 }
 
@@ -250,6 +254,13 @@ export function useTvNavigation({
   onQuickSearch,
   onPopupBlocked,
 }: UseTvNavigationOptions): void {
+  // Enable low-GPU mode automatically on Android TV / WebView devices
+  useEffect(() => {
+    const ua = navigator.userAgent || '';
+    if (/Android\s*TV|AFT|BRAVIA|SMART-TV|\bwv\b/i.test(ua)) {
+      document.documentElement.classList.add('tv-low-gpu');
+    }
+  }, []);
   // Client-side popup & redirect blocker guard
   useEffect(() => {
     const originalOpen = window.open;
@@ -279,6 +290,9 @@ export function useTvNavigation({
 
   // Global D-pad / keyboard remote handler (capture phase so nothing swallows Arrow keys)
   useEffect(() => {
+    const REPEAT_THROTTLE_MS = 110;
+    let lastRepeatAt = 0;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -323,7 +337,18 @@ export function useTvNavigation({
       const dir = dirMap[e.key];
       if (dir) {
         e.preventDefault();
-        moveSpatialFocus(dir, hasModalOpen ? '[data-tv-modal="true"]' : undefined);
+        if (e.repeat) {
+          const now = Date.now();
+          if (now - lastRepeatAt < REPEAT_THROTTLE_MS) {
+            return;
+          }
+          lastRepeatAt = now;
+        }
+        moveSpatialFocus(
+          dir,
+          hasModalOpen ? '[data-tv-modal="true"]' : undefined,
+          e.repeat
+        );
       }
     };
 

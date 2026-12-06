@@ -10,7 +10,47 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 app.use(express.json({ limit: '4mb' }));
+
+// Security headers for all responses
+app.use((_req: Request, res: Response, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https: blob:; connect-src 'self' https:; frame-src 'self' https:; worker-src 'self' blob:;"
+    );
+  }
+  next();
+});
+
+// Lightweight per-IP rate limiter on /api/* routes
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+app.use('/api', (req: Request, res: Response, next) => {
+  const ip = req.ip || 'local';
+  const isImage = req.path === '/image';
+  const bucketKey = `${ip}:${isImage ? 'img' : 'api'}`;
+  const limit = isImage ? 600 : 180;
+  const now = Date.now();
+
+  const bucket = rateBuckets.get(bucketKey);
+  if (!bucket || now > bucket.resetAt) {
+    if (rateBuckets.size > 2000) rateBuckets.clear();
+    rateBuckets.set(bucketKey, { count: 1, resetAt: now + 60_000 });
+    next();
+    return;
+  }
+
+  bucket.count += 1;
+  if (bucket.count > limit) {
+    res.status(429).json({ error: 'Rate limit exceeded. Please retry shortly.' });
+    return;
+  }
+  next();
+});
 
 app.use('/api', mediaRouter);
 app.use('/api', systemRouter);

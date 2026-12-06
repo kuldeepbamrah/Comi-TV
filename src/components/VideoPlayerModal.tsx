@@ -65,6 +65,7 @@ export function VideoPlayerModal({
   const [airplaySupported, setAirplaySupported] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playBtnRef = useRef<HTMLButtonElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -202,7 +203,7 @@ export function VideoPlayerModal({
 
   const toggleFullscreen = useCallback(() => {
     const video = videoRef.current as AppleVideoElement | null;
-    const target = (containerRef.current || video) as WebkitElement | null;
+    const target = (stageRef.current || video || containerRef.current) as WebkitElement | null;
     const doc = document as WebkitDocument;
     if (!target) return;
 
@@ -330,7 +331,10 @@ export function VideoPlayerModal({
       </header>
 
       {/* Main Video Stage */}
-      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
+      <div
+        ref={stageRef}
+        className="tv-video-stage relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
+      >
         {loading ? (
           <div className="flex flex-col items-center gap-4 p-8 text-center">
             <Loader2 className="h-10 w-10 animate-spin text-[#E50914]" aria-hidden="true" />

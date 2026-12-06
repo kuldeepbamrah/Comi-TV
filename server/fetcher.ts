@@ -5,6 +5,8 @@ import { ALLOWED_IMAGE_HOSTS, ALLOWED_SCRAPE_HOSTS, CHROME_UA } from './config.t
 import { isSafeAllowedUrl, validatePublicHttpsUrl } from './security.ts';
 
 const execFileAsync = promisify(execFile);
+const MAX_HTML_BYTES = 2 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export interface FetchHtmlResult {
   ok: boolean;
@@ -80,6 +82,9 @@ export async function curlRequest(
     });
 
     const html = await res.text();
+    if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) {
+      return { ok: false, statusCode: 413, html: '', error: 'Upstream response exceeded 2 MB limit' };
+    }
     const check = detectCfOrError(res.status, html);
     if (check.ok) {
       return { ok: true, statusCode: res.status, html };
@@ -125,7 +130,7 @@ export async function curlRequest(
 
   try {
     const { stdout } = await execFileAsync('curl', args, {
-      maxBuffer: 4 * 1024 * 1024,
+      maxBuffer: MAX_HTML_BYTES,
     });
     const markerIndex = stdout.lastIndexOf('\n__HTTP_CODE__:');
     if (markerIndex === -1) {
@@ -178,6 +183,9 @@ export async function fetchHtmlSafely(targetUrl: string, referer?: string): Prom
         signal: AbortSignal.timeout(10000),
       });
       const html = await res.text();
+    if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) {
+      return { ok: false, statusCode: 413, html: '', error: 'Upstream response exceeded 2 MB limit' };
+    }
       const check = detectCfOrError(res.status, html);
       if (check.ok) {
         return { ok: true, statusCode: res.status, html };
@@ -222,7 +230,7 @@ export async function fetchHtmlSafely(targetUrl: string, referer?: string): Prom
 
   try {
     const { stdout } = await execFileAsync('curl', args, {
-      maxBuffer: 8 * 1024 * 1024,
+      maxBuffer: MAX_HTML_BYTES,
     });
     const markerIndex = stdout.lastIndexOf('\n__HTTP_CODE__:');
     if (markerIndex === -1) {
@@ -281,7 +289,7 @@ export async function fetchImageBuffer(rawUrl: string): Promise<CachedImage | nu
     });
     if (res.ok) {
       const arrayBuf = await res.arrayBuffer();
-      if (arrayBuf.byteLength > 0 && arrayBuf.byteLength <= 6 * 1024 * 1024) {
+      if (arrayBuf.byteLength > 0 && arrayBuf.byteLength <= MAX_IMAGE_BYTES) {
         const result: CachedImage = {
           buffer: Buffer.from(arrayBuf),
           contentType: res.headers.get('content-type') || fallbackContentType,
@@ -312,7 +320,7 @@ export async function fetchImageBuffer(rawUrl: string): Promise<CachedImage | nu
         `Referer: ${referer}`,
         cacheKey,
       ],
-      { encoding: 'buffer', maxBuffer: 6 * 1024 * 1024 }
+      { encoding: 'buffer', maxBuffer: MAX_IMAGE_BYTES }
     );
     if (stdout.byteLength > 0) {
       const result: CachedImage = {

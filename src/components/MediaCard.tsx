@@ -86,7 +86,7 @@ export function MediaCard({ item, onSelect, onRemove, variant = 'poster' }: Medi
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="tv-focus-zoom h-full w-full object-cover transition-transform duration-200 ease-out"
+            className="tv-focus-zoom h-full w-full bg-[#13151E] object-contain transition-transform duration-200 ease-out"
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-[#1C1F2E] via-[#13151E] to-[#0D0E14] p-4 text-center">
