@@ -163,6 +163,33 @@ export function parseApneTvHome(html: string): {
   const latestEpisodes: MediaItem[] = [];
   const seenEpisodes = new Set<string>();
 
+  // Extract "Latest Shows" cards (.shows-list .shows-box) first — they include thumbnails
+  $('.shows-list .shows-box a[href*="/Hindi-Serial/show/"]').each((_, el) => {
+    const anchor = $(el);
+    const href = sanitizeHref(anchor.attr('href'), baseOrigin);
+    if (!href || seenEpisodes.has(href)) return;
+    seenEpisodes.add(href);
+
+    const rawImg =
+      sanitizeHref(anchor.find('img').attr('data-src') || anchor.find('img').attr('src'), baseOrigin) ||
+      extractBgImage(anchor.find('figure').attr('style'), baseOrigin);
+    const title =
+      anchor.find('.episode-name, h3, strong').first().text().replace(/\s+/g, ' ').trim() ||
+      anchor.attr('title')?.trim() ||
+      anchor.text().replace(/\s+/g, ' ').trim();
+    if (!title) return;
+
+    latestEpisodes.push({
+      id: makeStableId('ep', href, title),
+      title,
+      url: href,
+      image: toProxiedImage(rawImg),
+      kind: 'episode',
+      category: 'Latest Episode',
+      sourceDomain: 'apnetv.xyz',
+    });
+  });
+
   $('a[href*="/Hindi-Serial/show/"]').each((_, el) => {
     const anchor = $(el);
     const href = sanitizeHref(anchor.attr('href'), baseOrigin);
